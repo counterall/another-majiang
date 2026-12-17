@@ -31,7 +31,7 @@ function useOfflineStatus() {
       setText("离线缓存需要正式构建及 HTTPS 或本机地址。");
       return;
     }
-    navigator.serviceWorker.register("/sw.js").then(async reg => {
+    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL }).then(async reg => {
       const installing = reg.installing;
       installing?.addEventListener("statechange", () => {
         if (installing.state === "redundant") setText("离线缓存未完成，请联网刷新。");
