@@ -1,0 +1,97 @@
+# CLAUDE.md
+
+雀友：浏览器中的四人经典麻将。单机模式与电脑对战（可离线的 PWA，部署在 GitHub Pages），
+另有局域网模式：房主电脑上的 Node 服务器主持牌桌，同一网络内的其他设备加入。
+
+## 命令
+
+需要 Node ≥ 24.2（CI 使用 24）。Node 通过类型擦除直接运行 `.ts`（没有 tsx，Node 代码无需编译）；
+`import.meta.main` 需要 24.2 及以上。
+
+- `npm ci`，首次运行 E2E 前执行一次 `npx playwright install chromium`
+- `npm test`：单元测试（`node --test packages/*/*.test.ts`；放在 `apps/` 下的测试不会被执行）
+- `npm run typecheck`：`tsc --noEmit`（不检查 `tests/*.mjs` 和 `vite.config.ts`）
+- `npm run dev`：Vite，**仅单机**（`?host`/`?join` 需要局域网服务器）
+- `npm run build`：typecheck + `vite build` → `dist/`
+- `npm run lan`：先构建，再在 :8080 提供 `dist/` 和 Socket.IO。须在仓库根目录运行；
+  房主打开 `http://127.0.0.1:8080/?host`（必须是 127.0.0.1，房主校验按该字符串比较）
+- `npm run test:e2e` / `test:offline` / `test:lan`：`tests/*.mjs` 中的 Playwright 脚本，直接用 node 运行：
+  单机（dev 服务器）、离线 PWA（构建 + preview）、局域网（构建 + 真实服务器）
+- `npm run simulate -- <局数=10> <种子=1>`：电脑自对局，并断言得分零和
+- `npm run arena -- <种子数=3> <起始种子=1> <均衡|速攻|防守|大牌>`：各难度对三名普通·均衡电脑；
+  种子数 ≥ 30 才输出置信区间；会打印决策 P95 毫秒数
+
+完成修改前：`npm test` 与 `npm run typecheck` 必须通过，并运行与改动相关的 E2E 脚本
+（界面 → `test:e2e`，PWA/静态资源 → `test:offline`，局域网/协议 → `test:lan`）。
+CI（`.github/workflows/pages.yml`）只在推送到 `main` 时运行 `npm test` + `npm run build` 并部署 Pages；
+CI 不跑 E2E，也没有 PR 检查，请在本地运行。
+
+## 代码位置
+
+- `packages/engine/`：纯规则。`round.ts` 为状态机（`startRound`、`legalActions`、`play`；阶段
+  出牌 → 响应 → 结束）。`score.ts` 计番（上限 5）与零和结算 `settle`。`table.ts` 的 `tableView`
+  是玩家可见内容，`view.ts` 的 `botView` 是电脑与复盘的输入。`calls.ts` 比较前后两个视图得出报牌语音。
+- `packages/ai/`：`bot.ts` 的 `decide(view, profile)`。`profile.ts` 定义难度 新手…大师 × 牌风及启发式评估。
+  `efficiency.ts` 计算向听。`search.ts` 对隐藏手牌采样做蒙特卡洛推演（专家 64 / 大师 256 次）。
+  `single.ts` 驱动单机流程。
+- `packages/lan/protocol.ts`：Socket.IO 的 `Commands`/`Updates`/`Snapshot` 类型，以及运行时的
+  `defaults`、`bots`、`shuffleVoices`（单机也会用到）。
+- `apps/web/`：React 19 + three.js 客户端。`main.tsx` 为单机，并把 `?host`/`?join` 交给 `Lan.tsx`。
+  `scene.ts` 为 3D 牌桌。`Review.tsx`/`history.ts` 负责战绩与复盘。`voice.ts` 播放报牌语音。
+- `apps/server/lan.ts`：局域网服务器。两个应用各有一个 `decision.worker.ts` 用于高难度电脑。
+
+## 规则
+
+- **所有规则逻辑只放在 `packages/engine`。** 网页端和服务器不得重新实现规则。`play()` 会按
+  `legalActions` 校验并原地修改牌局，因此界面代码调用前先 `structuredClone`。
+- **`packages/engine` 和 `packages/ai` 不得使用 DOM 或 Node API。** 它们会在浏览器、Web Worker、
+  Node 和 `worker_threads` 中运行。
+- **隐藏信息。** 玩家只拿到 `tableView`，电脑只拿到 `botView`。两者都隐藏他家手牌和暗杠（为 `null`），
+  `tableView` 还会去掉响应阶段的 `replies`。电脑不得读取真实牌墙；`search.ts` 只对未见牌采样。
+- **确定性。** 只有 `startRound`/`deal` 接收注入的 `random`。电脑对同一视图的决策是确定的
+  （推演用视图的哈希作种子）。`thinkingDelay` 和 `shuffleVoices` 有意使用 `crypto`。
+- **高难度电脑（`usesSearch`：专家/大师）在 worker 中运行。** 失败时服务器降级为困难并发送提示；
+  浏览器则显示警告并暂停。其他难度在主线程运行，必须保持轻量。改动电脑策略后用 `simulate`/`arena` 检查。
+- **局域网服务器不信任客户端。** 像现有处理函数一样校验每个 socket 参数。出牌为 `move(revision, index)`，
+  index 指向该座位 `legalActions` 中的下标。只有阶段变化时 revision 才递增，所以同一响应窗口内的
+  多个座位共用同一版本。房主（0 号座位）只接受来自 127.0.0.1 的连接，且 Origin 必须与 Host 一致。
+  修改 `protocol.ts` 时须同时修改服务器和客户端。
+- **基础路径。** Vite 的 `base` 取自 `BASE_PATH`（CI 中为 `/<仓库名>/`）。使用
+  `import.meta.env.BASE_URL`，不要写死 `/`。
+- **PWA。** Service worker 在 `vite.config.ts` 中生成，在 `main.tsx` 中手动注册，且只在 HTTPS 或本机地址的
+  正式构建中注册。Workbox 只预缓存 `html,js,css,png,mp3,webmanifest`，导航回退只覆盖根路径。
+  新的资源类型或路由需要改配置才能离线使用。
+
+## 联动数据（容易悄悄出错）
+
+- **`tiles` 顺序（`engine/tiles.ts`）和 `phrases`（`engine/calls.ts`）决定语音片段下标。**
+  `voice.ts` 按 `(voice × phrases.length + 短语下标) × 2 + variant` 在 `voiceOffsets.ts` 中取片段
+  （4 种声音 × 41 个短语 × 2 遍朗读）。调整顺序或增加条目而不重新生成 `mandarin.mp3` 和时间偏移，
+  就会播错语音。`tiles` 顺序还决定固定种子的发牌结果（单元测试、simulate、E2E 中的 `余牌83`）和手牌排序。
+- **持久化格式没有迁移：**
+  - `.queyou/table.json`：整个局域网房间，包括进行中的 `Round`，服务器启动时原样读回。
+  - IndexedDB `queyou-history` v1（store `games`，索引 `date`，保留最近 100 局）。记录中每一步都存有
+    `TableView` 和 `botView`，结构变化会使已保存对局无法复盘。需提升数据库版本并在 `upgrade` 中处理。
+  - localStorage `queyou.opponents.v1`：结构变化时提升后缀。`queyou.host`/`queyou.guest` 是服务器会校验的
+    48 位十六进制身份密钥，保持格式不变。
+
+## E2E 注意事项
+
+- `tests/table.mjs` 在 1366×768（鼠标）、844×390 和 390×844（触屏）下运行，并断言**页面不出现滚动溢出**。
+  布局改动必须适配手机。
+- 它用 LCG 固定 `Math.random`，并用 `page.clock` 每次推进 4 秒等电脑出牌，然后断言精确值。
+  电脑的出牌节奏必须通过 `setTimeout`/`thinkingDelay` 实现（< 4 秒）。
+- 选择器依赖中文可见文字和 aria 标签（`小林难度`、`复盘本局` 等）及结构（`footer button`、`.center` 等）。
+  修改界面文字时须同步更新 `tests/*.mjs`。
+- 出现任何 `pageerror` 或语音片段重叠，脚本都会失败。
+- `tests/lan.mjs` 会在仓库根目录创建 `dist-lan-test-*`，该目录未被 gitignore，不要提交。
+
+## 约定
+
+- TypeScript strict，ESM/NodeNext。导入本地文件**必须带 `.ts`/`.tsx` 扩展名**。Node 只支持可擦除的
+  TS 语法：不要用 `enum`、`namespace` 或参数属性；仅类型的导入用 `import type` 或内联 `type`。
+- 领域术语在类型和代码中是中文字符串字面量（`"出牌"`、`"碰"`、`"暗杠"`、牌名如 `"五筒"`），不要翻译。
+  界面文字、错误信息和注释使用简体中文。
+- 没有 linter 或格式化工具：沿用周围代码风格（2 空格缩进、双引号、分号）。
+- 单元测试：`*.test.ts` 与代码放在一起，使用 `node:test` + `node:assert/strict`。
+- 不要提交 `dist/`、`node_modules/`、`.queyou/` 或 `dist-lan-test-*`。
