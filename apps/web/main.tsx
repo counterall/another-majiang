@@ -166,7 +166,7 @@ function Table({ round, replay, names, voices, move, restart, single, lan }: Boa
   const paused = single?.paused ?? false;
   const ctx = useVoice(round, voices, lan?.humans ?? singleHumans, sound && !paused);
   const pop = useCallPop(round);
-  const dealer = round.dealer ?? 0;
+  const dealer = round.dealer;
   const { me, phase, actions } = round;
   const [saved, setSaved] = useState("");
   useEffect(() => {
@@ -259,6 +259,7 @@ function Table({ round, replay, names, voices, move, restart, single, lan }: Boa
       {seats.map(s => <div key={s} className={`seat s${(s - me + 4) % 4}`}>
         <div className={turn === s ? "badge active" : "badge"}>
           <b>{winds[s]}{s === dealer && <i className="dealer" title="庄家">庄</i>}</b> <span>{s === me ? "你" : playerName(s)}</span> <em>{score(round.scores[s])}</em>
+          {pop?.seat === s && <strong key={pop.id} className="call-pop" aria-hidden="true">{pop.text}</strong>}
         </div>
         <div className="rack">
           {s !== me && Array.from({ length: round.counts[s] }, (_, i) => <i key={i}/>)}
@@ -268,7 +269,6 @@ function Table({ round, replay, names, voices, move, restart, single, lan }: Boa
           </div>)}
         </div>
         <River river={round.rivers[s]}/>
-        {pop?.seat === s && <strong key={pop.id} className="call-pop" aria-hidden="true">{pop.text}</strong>}
       </div>)}
     </section>
     <nav inert={paused}>

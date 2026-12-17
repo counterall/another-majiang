@@ -28,8 +28,15 @@ try {
       new MutationObserver(records => {
         for (const r of records) for (const node of r.addedNodes) {
           if (node instanceof Element && node.matches(".call-pop")) {
+            // 按动画最大放大倍数检查弹字不产生滚动溢出。
+            node.style.animation = "none";
+            node.style.scale = "1.15";
+            const fits = document.documentElement.scrollWidth <= innerWidth &&
+              document.documentElement.scrollHeight <= innerHeight;
+            node.style.animation = node.style.scale = "";
             window.pops.push({ text: node.textContent, hidden: node.getAttribute("aria-hidden"),
-              events: getComputedStyle(node).pointerEvents });
+              events: getComputedStyle(node).pointerEvents, fits,
+              seat: node.closest(".seat").className.match(/s\d/)[0] });
           }
         }
       }).observe(document, { childList: true, subtree: true });
@@ -88,14 +95,18 @@ try {
       assert.ok(call.duration > 0 && call.offset + call.duration <= call.length + .05);
       if (i) assert.ok(call.time >= calls[i - 1].time + calls[i - 1].duration);
     }
-    const melds = await page.locator(".rack .group").count();
-    assert.ok(melds > 0, "固定种子应出现吃碰杠");
     const pops = await page.evaluate(() => window.pops);
-    assert.ok(pops.length >= melds, "每次吃碰杠都应弹字");
+    assert.ok(pops.length > 0, "固定种子应出现吃碰杠");
+    for (const seat of ["s0", "s1", "s2", "s3"]) {
+      const melds = await page.locator(`.${seat} .rack .group`).count();
+      // 补杠不新增副露，所以弹字次数不少于副露数。
+      assert.ok(pops.filter(pop => pop.seat === seat).length >= melds, `${seat} 每次吃碰杠都应弹字`);
+    }
     for (const pop of pops) {
       assert.ok(["吃", "碰", "杠"].includes(pop.text));
       assert.equal(pop.hidden, "true");
       assert.equal(pop.events, "none");
+      assert.ok(pop.fits, "弹字不应产生滚动溢出");
     }
     // 你胡牌则连庄，否则（包括流局）由下家小林坐庄。
     const result = await page.locator("article h2").textContent();

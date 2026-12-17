@@ -50,12 +50,7 @@ header button svg {
   position: absolute; top: -.35em; right: -.45em; margin: 0; font-size: .5em;
   border: 1px solid #fff3d0; box-shadow: 0 .1em .2em #0008;
 }
-/* 弹字放在名牌朝牌桌中间的一侧。 */
 .immersive .call-pop { font-size: 2.2em }
-.immersive .s0 .call-pop { left: 50%; top: auto; bottom: 100%; translate: -50% -.2em }
-.immersive .s2 .call-pop { left: 50%; top: 100%; translate: -50% .2em }
-.immersive .s1 .call-pop { left: auto; right: 100%; top: 50%; translate: -.2em -50% }
-.immersive .s3 .call-pop { left: 100%; top: 50%; translate: .2em -50% }
 .immersive .badge span { max-width: 5em; white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
 .immersive .badge em { font: bold 1.15em Georgia, serif; color: var(--gold); text-align: center }
 .immersive .badge.active { border-color: #ffe0a3; box-shadow: 0 0 0 1px #dc913a, 0 0 1em #ffbb39a6 }
@@ -103,7 +98,8 @@ header button svg {
 }
 @media (orientation: portrait) {
   .immersive header { left: 4%; right: 4%; top: 2% }
-  .immersive :is(.s1, .s3) .call-pop { left: 50%; right: auto; top: 100%; translate: -50% .2em }
+  /* 竖屏时对手都在顶部，弹字放在名牌下方。 */
+  .immersive :is(.s1, .s3) .call-pop { left: 50%; right: auto; top: 100%; translate: -50% .15em }
   .immersive .s1, .immersive .s2, .immersive .s3 { top: 13%; transform: translateY(-50%) }
   .immersive .s2 { transform: translate(-50%, -50%) }
   .immersive .s0 { bottom: 21% }
