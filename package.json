@@ -1,0 +1,39 @@
+{
+  "name": "another-majiang",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "preview": "vite preview",
+    "lan": "npm run build && node apps/server/lan.ts",
+    "test:lan": "npm run build && node tests/lan.mjs",
+    "test:e2e": "node tests/table.mjs",
+    "test:offline": "npm run build && node tests/table.mjs --offline",
+    "build": "npm run typecheck && vite build",
+    "test": "node --test packages/*/*.test.ts",
+    "simulate": "node packages/ai/simulate.ts",
+    "arena": "node packages/ai/arena.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "idb": "^8.0.3",
+    "qrcode.react": "^4.2.0",
+    "sirv": "^3.0.2",
+    "socket.io": "^4.8.1",
+    "socket.io-client": "^4.8.1",
+    "three": "^0.180.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "vite-plugin-pwa": "^1.2.0",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@types/three": "^0.180.0",
+    "playwright": "^1.66.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.0"
+  }
+}

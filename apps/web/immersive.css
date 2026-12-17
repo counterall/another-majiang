@@ -1,0 +1,118 @@
+.scene { display: none }
+header button svg {
+  display: block; width: 1.35em; height: 1.35em; fill: none; stroke: currentColor;
+  stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
+.badge em { font-style: normal }
+.immersive {
+  position: relative; isolation: isolate; overflow: hidden; display: block;
+  background: radial-gradient(ellipse at 55% -50%, #587488, #0b2336 70%, #030e1a);
+  --gold: #ffdd96;
+}
+.immersive .scene, .immersive .felt {
+  display: block; position: absolute; inset: 0; width: 100%; height: 100%;
+  margin: 0; background: none; border: 0; box-shadow: none; pointer-events: none;
+}
+.immersive header {
+  position: absolute; top: 1.6%; left: 1.5%; right: 1.5%; padding: 0;
+  gap: 1.3vmin; z-index: 1; font-size: clamp(12px, 1.85vmin, 19px);
+  color: #d9f6f4; text-shadow: 0 2px 4px #00131d;
+}
+.immersive header strong { font-size: 1.7em; color: var(--gold); letter-spacing: .08em }
+.immersive header button {
+  border-radius: 50%; padding: .62em; border: 1px solid #accdd050;
+  box-shadow: inset 0 1px #ffffff42, 0 3px 8px #04152c77;
+  background: linear-gradient(#27516add, #0a253ade);
+}
+.immersive .center {
+  top: var(--center); width: 3.4em; height: 1.84em; border-radius: 1em;
+  flex-direction: row; gap: .16em; font-size: var(--unit);
+  border: .05em solid #ebcd86; background: linear-gradient(#184558, #041d2c);
+  box-shadow: inset 0 0 0 .06em #041b25, 0 .08em #032031, 0 .1em .16em #001a2a88;
+}
+.immersive .center small { color: #a7d5d8; font-size: .55em; letter-spacing: 0 }
+.immersive .center b {
+  font: bold 1.03em/1 monospace; color: #d6ffff; text-shadow: 0 0 .32em #3cdae5;
+}
+.immersive .rack, .immersive .river { display: none }
+.immersive .seat {
+  position: absolute; width: auto; height: auto; padding: 0;
+  font-size: clamp(11px, 2vmin, 20px);
+}
+.immersive .s1, .immersive .s3 { top: 42%; transform: translateY(-50%) }
+.immersive .s1 { right: 1.6% }
+.immersive .s3 { left: 1.6% }
+.immersive .s0 { left: 2%; bottom: 21% }
+.immersive .s2 { left: 70%; top: 2% }
+.immersive .badge {
+  display: grid; grid-template-columns: auto auto; align-items: center;
+  column-gap: .56em; padding: .42em .7em .42em .45em; border-radius: .8em;
+  color: #f0fcff; background: linear-gradient(160deg, #19455bea, #041725eb);
+  border: 1px solid #cae2e377; box-shadow: inset 0 1px #fff2, 0 .22em .45em #00132177;
+}
+.immersive .badge b {
+  display: grid; place-items: center; grid-row: span 2; border: 1px solid #efd9a7;
+  font: bold 1.25em serif; width: 1.8em; height: 1.8em; color: #ffedc8;
+  border-radius: 50%; background: radial-gradient(at 35% 20%, #289b9e, #113c53);
+}
+.immersive .s0 .badge b { background: radial-gradient(at 35% 20%, #cf6246, #702621) }
+.immersive .badge span { max-width: 5em; white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
+.immersive .badge em { font: bold 1.15em Georgia, serif; color: var(--gold); text-align: center }
+.immersive .badge.active { border-color: #ffe0a3; box-shadow: 0 0 0 1px #dc913a, 0 0 1em #ffbb39a6 }
+.immersive footer {
+  position: absolute; bottom: 1.7%; width: 100%; gap: 0; padding: 0;
+  --w: min(6.8vw, 11.6dvh);
+}
+.immersive footer .face { opacity: 0 }
+.immersive .fixed { display: flex; align-self: flex-end; margin-right: .6vw }
+.immersive .fixed .face { width: calc(var(--w) * .68) }
+.immersive footer button {
+  transition: none; animation: none; border-radius: 10%; box-shadow: 0 .8vmin 1.4vmin #00142380;
+}
+.immersive footer [aria-pressed=true] {
+  transform: translateY(-1.6vmin); box-shadow: 0 0 1.6vmin #ffcb42; outline: .32vmin solid #ffc961;
+}
+.immersive nav {
+  position: absolute; bottom: 19.7%; width: 100%; padding: 0 11%;
+  font-size: clamp(12px, 2.1vmin, 20px); gap: .6em;
+}
+.immersive nav span {
+  background: #032638bf; color: #e4fcff; border-radius: 2em; padding: .38em 1em;
+  letter-spacing: .06em; box-shadow: inset 0 1px 1px #96e5ed55;
+}
+.immersive nav button { border-radius: 2em; box-shadow: inset 0 1px #fffc, 0 .2em .45em #00232b99 }
+.immersive .overlay { z-index: 3 }
+.immersive .overlay article { background: linear-gradient(145deg, #164455, #082533); border-color: #d6b679 }
+@media (max-height: 520px) {
+  .immersive .badge { column-gap: .32em; padding: .3em }
+  .immersive .badge b { font-size: 1em }
+  .immersive .s0 { bottom: 20% }
+  .immersive header { font-size: 11px }
+  .immersive nav { bottom: 19% }
+}
+@media (max-aspect-ratio: 3/2) {
+  .immersive .s1, .immersive .s3 { top: 12% }
+  .immersive .s2 { left: 50%; transform: translateX(-50%) }
+  .immersive .s0 { bottom: 17% }
+  .immersive nav { bottom: 16%; padding: 0 2% }
+}
+@media (orientation: landscape) and (max-aspect-ratio: 3/2) {
+  .immersive .s2 { top: 1% }
+  .immersive .s2 .badge { display: flex; padding: .15em .5em; font-size: clamp(10px, 1.8dvh, 16px) }
+  .immersive .s2 .badge b { font-size: .9em }
+}
+@media (orientation: portrait) {
+  .immersive header { left: 4%; right: 4%; top: 2% }
+  .immersive .s1, .immersive .s2, .immersive .s3 { top: 13%; transform: translateY(-50%) }
+  .immersive .s2 { transform: translate(-50%, -50%) }
+  .immersive .s0 { bottom: 21% }
+  .immersive .badge { font-size: clamp(11px, 3vw, 17px); column-gap: .32em; padding: .35em }
+  .immersive nav { bottom: 15%; font-size: clamp(13px, 3.5vw, 18px) }
+  .immersive nav:has(button) span { display: none }
+}
+@media (max-aspect-ratio: 2/3) {
+  .immersive footer { flex-wrap: wrap; --w: 12.4vw; row-gap: 1.5vw; padding: 0 4% }
+  .immersive .fixed .face { width: calc(var(--w) * .61) }
+  .immersive nav { bottom: 27% }
+  .immersive .s0 { bottom: 33% }
+}

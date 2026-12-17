@@ -1,0 +1,333 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { advance, nextSeat, thinkingDelay } from "../../packages/ai/single.ts";
+import { levels, styles, usesSearch, type Profile } from "../../packages/ai/profile.ts";
+import { play, sequence, startRound, type Action } from "../../packages/engine/round.ts";
+import { botView } from "../../packages/engine/view.ts";
+import { seats, winds, tableView, type TableView } from "../../packages/engine/table.ts";
+import { bots as opponents, defaults, shuffleVoices, type Opponents, type Snapshot } from "../../packages/lan/protocol.ts";
+import { useVoice } from "./voice.ts";
+import { Lan } from "./Lan.tsx";
+import { tiles, type Tile } from "../../packages/engine/tiles.ts";
+import { Face } from "./Face.tsx";
+import type { Replay } from "../../packages/engine/replay.ts";
+import { History } from "./Review.tsx";
+import { saveGame } from "./history.ts";
+import "./table.css";
+import { createTable } from "./scene.ts";
+import "./immersive.css";
+
+const singleNames = ["你", "小林", "老周", "阿晴"];
+const singleHumans = [true, false, false, false];
+const score = (n: number) => n > 0 ? `+${n}` : n;
+const deal = () => startRound(Math.random);
+const storageKey = "queyou.opponents.v1";
+const newReplay = (): Replay => ({ id: crypto.getRandomValues(new Uint32Array(4)).join("-"), steps: [] });
+
+function useOfflineStatus() {
+  const [text, setText] = useState("正在缓存单机资源…");
+  useEffect(() => {
+    if (!import.meta.env.PROD || !window.isSecureContext || !("serviceWorker" in navigator)) {
+      setText("离线缓存需要正式构建及 HTTPS 或本机地址。");
+      return;
+    }
+    navigator.serviceWorker.register("/sw.js").then(async reg => {
+      const installing = reg.installing;
+      installing?.addEventListener("statechange", () => {
+        if (installing.state === "redundant") setText("离线缓存未完成，请联网刷新。");
+      });
+      await navigator.serviceWorker.ready;
+      setText("单机已可离线使用");
+    }).catch((error: unknown) => {
+      console.error("注册离线服务失败", error);
+      setText("无法启用离线缓存，请检查浏览器设置。");
+    });
+  }, []);
+  return text;
+}
+
+function loadProfiles() {
+  try {
+    const text = localStorage.getItem(storageKey);
+    if (text === null) return { profiles: defaults, warning: "" };
+    const profiles: Opponents = JSON.parse(text);
+    if (!opponents.every(s => levels.includes(profiles?.[s]?.level) && styles.includes(profiles?.[s]?.style))) {
+      throw new Error("对手配置无效");
+    }
+    return { profiles, warning: "" };
+  } catch (error) {
+    if (!(error instanceof DOMException || error instanceof SyntaxError ||
+        (error instanceof Error && error.message === "对手配置无效"))) throw error;
+    return { profiles: defaults, warning: "不能读取对手设置，已使用默认值。" };
+  }
+}
+
+function River({ river }: { river: Tile[] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [river.length]);
+  return <div ref={ref} className="river">
+    {river.map((t, i) => <Face key={i} tile={t}/>)}
+  </div>;
+}
+
+function Single() {
+  const offline = useOfflineStatus();
+  const [round, setRound] = useState(deal);
+  const [voices, setVoices] = useState(shuffleVoices);
+  const [replay, setReplay] = useState(newReplay);
+  const [paused, pause] = useState(false);
+  const [{ profiles, warning }, setSettings] = useState(loadProfiles);
+  function configure(seat: typeof opponents[number], profile: Profile) {
+    const updated = { ...profiles, [seat]: profile };
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(updated));
+      setSettings({ profiles: updated, warning: "" });
+    } catch (error) {
+      if (!(error instanceof DOMException)) throw error;
+      setSettings({ profiles: updated, warning: "本地保存失败，设置仅在本次打开页面期间有效。" });
+    }
+  }
+  const turn = nextSeat(round);
+  const phase = round.phase;
+
+  useEffect(() => {
+    if (paused || turn === undefined || turn === 0) return;
+    const profile = profiles[turn];
+    let worker: Worker | undefined;
+    const timer = setTimeout(() => {
+      if (!usesSearch(profile)) {
+        setRound(advance(round, turn, undefined, profiles));
+        return;
+      }
+      worker = new Worker(new URL("./decision.worker.ts", import.meta.url), { type: "module" });
+      worker.onmessage = ({ data }: MessageEvent<Action>) => {
+        const next = structuredClone(round);
+        play(next, turn, data);
+        setRound(current => current === round ? next : current);
+      };
+      worker.onerror = () => {
+        setSettings({ profiles, warning: "电脑推演失败，请重试或调整难度。" });
+        pause(true);
+      };
+      worker.postMessage({ view: botView(round, turn), profile });
+    }, thinkingDelay(phase));
+    return () => {
+      clearTimeout(timer);
+      worker?.terminate();
+    };
+  }, [paused, round, turn, phase, profiles]);
+
+  return <>
+    <Table key={replay.id} round={tableView(round, 0)} names={singleNames} voices={voices} replay={replay}
+      move={action => {
+        const next = advance(round, 0, action);
+        setReplay({ ...replay, steps: [...replay.steps, { view: botView(round, 0), action }] });
+        setRound(next);
+      }}
+      restart={() => { pause(false); setReplay(newReplay()); setVoices(shuffleVoices()); setRound(deal()); }}
+      single={{ paused, pause, profiles, configure, warning, offline, turn }}/>
+  </>;
+}
+
+type BoardProps = {
+  voices: number[];
+  lan?: Pick<Snapshot, "profiles" | "humans">;
+  round: TableView;
+  replay?: Replay;
+  names: string[];
+  move: (action: Action) => void;
+  restart?: () => void;
+  single?: {
+    paused: boolean; pause: (value: boolean) => void;
+    profiles: Opponents; warning: string; offline: string;
+    turn: ReturnType<typeof nextSeat>;
+    configure: (s: typeof opponents[number], p: Profile) => void;
+  };
+};
+
+function Table({ round, replay, names, voices, move, restart, single, lan }: BoardProps) {
+  function playerName(s: typeof seats[number]) {
+    const profile = s !== 0 && !lan?.humans[s] ? (single ?? lan)?.profiles[s] : undefined;
+    return <>{names[s]}{profile && <small className="bot-level">·{profile.level}</small>}</>;
+  }
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const scene = useRef<ReturnType<typeof createTable> | null>(null);
+  const [immersive, setImmersive] = useState(false);
+  const [selected, select] = useState<number>();
+  const [sound, setSound] = useState(() => !muted);
+  const paused = single?.paused ?? false;
+  const ctx = useVoice(round, voices, lan?.humans ?? singleHumans, sound && !paused);
+  const { me, phase, actions } = round;
+  const [saved, setSaved] = useState("");
+  useEffect(() => {
+    if (phase.kind !== "结束" || !replay) return;
+    let active = true;
+    saveGame({ ...replay, mode: single ? "单机" : "联机", names, date: Date.now(), final: round })
+      .then(() => { if (active) setSaved(replay.id); })
+      .catch((error: unknown) => {
+        console.error("战绩保存失败", error);
+        if (active) setSaved("失败");
+      });
+    return () => { active = false; };
+  }, [phase.kind, replay, names, round, single]);
+  const turn = single ? single.turn : phase.kind === "出牌" ? phase.seat : actions.length ? me : undefined;
+  const canDiscard = turn === me && phase.kind === "出牌";
+  const hand = [...round.hand];
+  const draw = canDiscard && phase.source !== "吃碰" ? hand.pop() : undefined;
+  hand.sort((a, b) => tiles.indexOf(a) - tiles.indexOf(b));
+  if (draw) hand.push(draw);
+
+  useLayoutEffect(() => {
+    const element = canvas.current!;
+    const lost = (event: Event) => { event.preventDefault(); setImmersive(false); };
+    function enable() {
+      const context = element.getContext("webgl2", { antialias: true, alpha: true });
+      if (!context || context.isContextLost()) {
+        console.warn("WebGL 2 不可用，使用二维牌桌");
+        return;
+      }
+      scene.current ??= createTable(element, context);
+      setImmersive(true);
+    }
+    enable();
+    element.addEventListener("webglcontextlost", lost);
+    element.addEventListener("webglcontextrestored", enable);
+    return () => {
+      element.removeEventListener("webglcontextlost", lost);
+      element.removeEventListener("webglcontextrestored", enable);
+      scene.current?.dispose();
+      scene.current = null;
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!immersive) return;
+    const redraw = () => scene.current?.draw(round, hand);
+    const observer = new ResizeObserver(redraw);
+    observer.observe(canvas.current!);
+    redraw();
+    return () => observer.disconnect();
+  });
+
+  useEffect(() => {
+    if (!ctx || !sound) return;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const time = ctx.currentTime;
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(1300, time);
+    osc.frequency.exponentialRampToValueAtTime(410, time + .045);
+    gain.gain.setValueAtTime(.14, time);
+    gain.gain.exponentialRampToValueAtTime(.001, time + .08);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start();
+    osc.stop(time + .09);
+  }, [round, sound, ctx]);
+
+  function submit(action: Action) {
+    move(action);
+    select(undefined);
+  }
+  const status = phase.kind === "结束" ? phase.result :
+    phase.kind === "响应" ? `${names[phase.seat]}${phase.source} · ${phase.tile}` :
+    canDiscard ? "轮到你出牌" : `${names[phase.seat]}思考中…`;
+  return <main className={immersive ? "immersive" : ""}>
+    <canvas className="scene" ref={canvas} aria-hidden="true"/>
+    <div className="glyphs" hidden>{tiles.map(t => <Face key={t} tile={t}/>)}</div>
+    <header inert={paused || phase.kind === "结束"}>
+      <strong>雀友</strong><span>{single ? "经典麻将 · 单机" : `局域网 · 你是${winds[me]}家`}</span>
+      <button onClick={() => { muted = sound; setSound(!sound); }} aria-label={sound ? "关闭音效" : "开启音效"}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-5v16l-5-5H3z"/>
+          <path d={sound ? "M16 8q4 4 0 8M19 5q7 7 0 14" : "M16 9l6 6m0-6-6 6"}/></svg>
+      </button>
+      {single && <button onClick={() => single.pause(true)} aria-label="暂停 · 对手设置">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>}
+    </header>
+    <section className="felt">
+      <div className="center">
+        <small>余牌</small><b>{String(round.remaining).padStart(2, "0")}</b>
+        {!immersive && <span aria-live="polite">{status}</span>}
+      </div>
+      {seats.map(s => <div key={s} className={`seat s${(s - me + 4) % 4}`}>
+        <div className={turn === s ? "badge active" : "badge"}>
+          <b>{winds[s]}</b> <span>{s === me ? "你" : playerName(s)} {s === 0 && "· 庄"}</span> <em>{score(round.scores[s])}</em>
+        </div>
+        <div className="rack">
+          {s !== me && Array.from({ length: round.counts[s] }, (_, i) => <i key={i}/>)}
+          {round.melds[s].map((m, i) => <div className="group" key={i}>
+            {m ? m.map((t, j) => <Face tile={t} key={j}/>) :
+              seats.map(j => <i key={j}/>)}
+          </div>)}
+        </div>
+        <River river={round.rivers[s]}/>
+      </div>)}
+    </section>
+    <nav inert={paused}>
+      {immersive && !canDiscard && <span aria-live="polite">{status}</span>}
+      {canDiscard && (selected === undefined ? <span>点选手牌，再点一次打出</span> :
+        <button className="gold" onClick={() => submit({ kind: "出牌", tile: hand[selected] })}>
+          打出 {hand[selected]}
+        </button>)}
+      {actions.filter(a => a.kind !== "出牌").map((a, i) =>
+        <button key={i} className={a.kind === "过" ? "" : "gold"} onClick={() => submit(a)}>
+          {a.kind} {a.kind === "吃" ? sequence(a.tile).join("") : "tile" in a ? a.tile : ""}
+        </button>)}
+    </nav>
+    <footer inert={paused}>
+      {immersive && round.melds[me].map((group, i) => <span className="fixed" key={`fixed${i}`}>
+        {group?.map((t, j) => <Face tile={t} key={j}/>)}
+      </span>)}
+      {hand.map((tile, i) => <button key={i} disabled={!canDiscard} aria-label={tile}
+        aria-pressed={selected === i} className={draw && i === hand.length - 1 ? "draw" : ""}
+        onClick={() => selected === i ? submit({ kind: "出牌", tile }) : select(i)}>
+        <Face tile={tile}/>
+      </button>)}
+    </footer>
+    {(paused || phase.kind === "结束") && <div className="overlay">
+      <article role="dialog" aria-modal="true" aria-label="对局菜单">
+        {phase.kind === "结束" ? <>
+          <h2>{phase.result}</h2>
+          {"winner" in phase && <p>{names[phase.winner]}胡牌</p>}
+          {"winners" in phase && <p>{names[phase.payer]}打出{phase.tile} · {phase.winners.map(s => names[s]).join("、")}胡牌</p>}
+          {seats.map(s => <p key={s}>{winds[s]} · {playerName(s)} <b>{score(round.scores[s])} 分</b></p>)}
+          {saved === "失败" && <p role="alert">战绩保存失败，请检查本地存储空间。</p>}
+          <History current={replay?.id === saved ? saved : undefined}/>
+        </> : single && <>
+          <h2>已暂停 · 对手设置</h2>
+          <div className="profiles">
+            <span>座位</span><span>难度</span><span>牌风</span>
+            {opponents.map(s => <div className="profile" key={s}>
+              <span>{winds[s]} · {names[s]}</span>
+              <select aria-label={`${names[s]}难度`} value={single.profiles[s].level}
+                onChange={e => single.configure(s, { ...single.profiles[s], level: levels[e.currentTarget.selectedIndex] })}>
+                {levels.map(l => <option key={l}>{l}</option>)}
+              </select>
+              <select aria-label={`${names[s]}牌风`} value={single.profiles[s].style}
+                onChange={e => single.configure(s, { ...single.profiles[s], style: styles[e.currentTarget.selectedIndex] })}>
+                {styles.map(style => <option key={style}>{style}</option>)}
+              </select>
+            </div>)}
+          </div>
+          {single.warning && <p role="alert">{single.warning}</p>}
+          <p>从各自下次决策起生效，无需重新开局。</p>
+          <p>重新开局将放弃本局进度。</p>
+          <div><small>{single.offline}</small></div>
+          <History/>
+          <button onClick={() => single.pause(false)}>继续游戏</button>
+        </>}
+        {restart ? <button className="gold" onClick={() => { select(undefined); restart(); }}>
+          {single ? paused ? "重新开局" : "再来一局" : "返回房间"}
+        </button> : <p>等待房主返回房间</p>}
+      </article>
+    </div>}
+  </main>;
+}
+
+let muted = false;
+const query = new URLSearchParams(location.search);
+createRoot(document.getElementById("root")!).render(query.has("host") || query.has("join")
+  ? <Lan owner={query.has("host")} Board={Table}/> : <Single/>);

@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "jsx": "react-jsx",
+    "types": ["node", "vite/client", "@webgpu/types"],
+    "module": "NodeNext",
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
+    "strict": true
+  },
+  "include": ["packages/**/*.ts", "apps/web/**/*.tsx", "apps/web/**/*.ts", "apps/server/**/*.ts"]
+}
