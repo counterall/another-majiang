@@ -45,7 +45,7 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
 - **所有规则逻辑只放在 `packages/engine`。** 网页端和服务器不得重新实现规则。`play()` 会按
   `legalActions` 校验并原地修改牌局，因此界面代码调用前先 `structuredClone`。
 - **`packages/engine` 和 `packages/ai` 不得使用 DOM 或 Node API。** 它们会在浏览器、Web Worker、
-  Node 和 `worker_threads` 中运行。
+  Node 和 `worker_threads` 中运行。（`arena.ts`/`simulate.ts` 中 `import.meta.main` 块内的命令行入口除外。）
 - **隐藏信息。** 玩家只拿到 `tableView`，电脑只拿到 `botView`。两者都隐藏他家手牌和暗杠（为 `null`），
   `tableView` 还会去掉响应阶段的 `replies`。电脑不得读取真实牌墙；`search.ts` 只对未见牌采样。
 - **确定性。** 只有 `startRound`/`deal` 接收注入的 `random`。电脑对同一视图的决策是确定的
@@ -54,7 +54,7 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
   浏览器则显示警告并暂停。其他难度在主线程运行，必须保持轻量。改动电脑策略后用 `simulate`/`arena` 检查。
 - **局域网服务器不信任客户端。** 像现有处理函数一样校验每个 socket 参数。出牌为 `move(revision, index)`，
   index 指向该座位 `legalActions` 中的下标。只有阶段变化时 revision 才递增，所以同一响应窗口内的
-  多个座位共用同一版本。房主（0 号座位）只接受来自 127.0.0.1 的连接，且 Origin 必须与 Host 一致。
+  多个座位共用同一版本。所有连接的 Origin 都必须与 Host 一致；房主（0 号座位）还必须从 127.0.0.1 连接。
   修改 `protocol.ts` 时须同时修改服务器和客户端。
 - **基础路径。** Vite 的 `base` 取自 `BASE_PATH`（CI 中为 `/<仓库名>/`）。使用
   `import.meta.env.BASE_URL`，不要写死 `/`。
@@ -70,8 +70,8 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
   就会播错语音。`tiles` 顺序还决定固定种子的发牌结果（单元测试、simulate、E2E 中的 `余牌83`）和手牌排序。
 - **持久化格式没有迁移：**
   - `.queyou/table.json`：整个局域网房间，包括进行中的 `Round`，服务器启动时原样读回。
-  - IndexedDB `queyou-history` v1（store `games`，索引 `date`，保留最近 100 局）。记录中每一步都存有
-    `TableView` 和 `botView`，结构变化会使已保存对局无法复盘。需提升数据库版本并在 `upgrade` 中处理。
+  - IndexedDB `queyou-history` v1（store `games`，索引 `date`，保留最近 100 局）。记录中每一步存有
+    `botView` 和动作，整局另存最终的 `TableView`（`final`），结构变化会使已保存对局无法复盘。需提升数据库版本并在 `upgrade` 中处理。
   - localStorage `queyou.opponents.v1`：结构变化时提升后缀。`queyou.host`/`queyou.guest` 是服务器会校验的
     48 位十六进制身份密钥，保持格式不变。
 
@@ -83,8 +83,9 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
   电脑的出牌节奏必须通过 `setTimeout`/`thinkingDelay` 实现（< 4 秒）。
 - 选择器依赖中文可见文字和 aria 标签（`小林难度`、`复盘本局` 等）及结构（`footer button`、`.center` 等）。
   修改界面文字时须同步更新 `tests/*.mjs`。
-- 出现任何 `pageerror` 或语音片段重叠，脚本都会失败。
-- `tests/lan.mjs` 会在仓库根目录创建 `dist-lan-test-*`，该目录未被 gitignore，不要提交。
+- 出现任何 `pageerror`，脚本都会失败；`tests/table.mjs` 还会断言语音片段不重叠。
+- `tests/lan.mjs` 会在仓库根目录创建 `dist-lan-test-*`（脚本结束时删除，进程中断时可能残留），
+  该目录未被 gitignore，不要提交。
 
 ## 约定
 
