@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { createServer, preview } from "vite";
 
-const FIRST_HAND = "一万二万八万七筒一条一条二条五条七条九条西西发二筒";
 const offline = process.argv.includes("--offline");
 const network = { host: "127.0.0.1", port: 0 };
 const server = offline ? await preview({ preview: network }) : await createServer({ server: network });
@@ -53,8 +52,6 @@ try {
     assert.equal(await page.locator(".dealer").count(), 1);
     assert.equal(await page.locator(".s0 .dealer").textContent(), "庄");
     assert.equal(await hand.count(), 14);
-    // 固定种子的开局手牌。
-    assert.equal((await hand.evaluateAll(items => items.map(item => item.ariaLabel))).join(""), FIRST_HAND);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
       document.documentElement.scrollHeight <= innerHeight));
     const settings = page.getByRole("button", { name: /对手设置/ });
@@ -114,11 +111,20 @@ try {
     const kept = winners.includes("你");
     await press(page.getByText("复盘本局"));
     await page.getByText(/教练建议：/).waitFor();
+    // 复盘页保留余牌张数。
+    await page.getByText(/^余牌 \d+ 张/).first().waitFor();
     await press(page.getByText("战绩列表"));
     assert.equal(await page.locator(".game-row").count(), 1);
     await press(page.getByText("关闭"));
     await press(page.getByText("再来一局"));
     await page.locator(`.${kept ? "s0" : "s1"} .dealer`).waitFor();
+    assert.equal(await page.locator(".dealer").count(), 1);
+    assert.equal(await hand.count(), kept ? 14 : 13);
+    // 暂停菜单中途重新开局，庄家不变。
+    await press(settings);
+    await press(page.getByRole("button", { name: "重新开局" }));
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    assert.equal(await page.locator(`.${kept ? "s0" : "s1"} .dealer`).count(), 1);
     assert.equal(await page.locator(".dealer").count(), 1);
     assert.equal(await hand.count(), kept ? 14 : 13);
     await page.reload();

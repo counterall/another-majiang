@@ -69,7 +69,7 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
 - **`tiles` 顺序（`engine/tiles.ts`）和 `phrases`（`engine/calls.ts`）决定语音片段下标。**
   `voice.ts` 按 `(voice × phrases.length + 短语下标) × 2 + variant` 在 `voiceOffsets.ts` 中取片段
   （4 种声音 × 41 个短语 × 2 遍朗读）。调整顺序或增加条目而不重新生成 `mandarin.mp3` 和时间偏移，
-  就会播错语音。`tiles` 顺序还决定固定种子的发牌结果（单元测试、simulate、E2E 中的 `FIRST_HAND` 开局手牌）和手牌排序。
+  就会播错语音。`tiles` 顺序还决定固定种子的发牌结果（单元测试、simulate）和手牌排序。
 - **持久化格式没有迁移：**
   - `.queyou/table.json`：整个局域网房间，包括进行中的 `Round`，服务器启动时原样读回。
     新增字段须在读回后补默认值（如 `room.dealer ??= 0`）。
