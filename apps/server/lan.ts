@@ -45,7 +45,8 @@ export function serve(port: number, directory: string, host = "0.0.0.0") {
   const connections = new Map<string, string>();
   const pending = new Map<string, Player>();
   const urls: string[] = [];
-  const missing = () => room.players.flatMap(p => p && !connections.has(p.key) ? [p.name] : []);
+  // 掉线座位按编号发送：客人可以取电脑的名字，按名字查找会对错座位。
+  const missing = () => seats.filter(s => { const p = room.players[s]; return p && !connections.has(p.key); });
   const seatOf = (key: string) => seats.find(i => room.players[i]?.key === key);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let worker: Worker | undefined;
@@ -147,9 +148,19 @@ export function serve(port: number, directory: string, host = "0.0.0.0") {
       update();
     });
     socket.on("release", seat => {
-      if (room.round || !seats.includes(seat) || !seat || (!isHost() && seatOf(key) !== seat))
+      if (!seats.includes(seat) || !seat) return reject("不能移除此座位。");
+      // 对局中只允许房主把掉线客人的座位交给电脑接替；大厅里规则不变。
+      if (room.round ? !isHost() || !missing().includes(seat) : !isHost() && seatOf(key) !== seat)
         return reject("不能移除此座位。");
       room.players[seat] = null;
+      update();
+    });
+    socket.on("abandon", () => {
+      if (!isHost() || !room.round || room.round.phase.kind === "结束") return reject("当前不能放弃本局。");
+      // 放弃的一局不计庄家轮换：room.dealer 保持不变。
+      delete room.round;
+      delete room.records;
+      room.revision++;
       update();
     });
     socket.on("configure", (seat, profile) => {
@@ -178,8 +189,12 @@ export function serve(port: number, directory: string, host = "0.0.0.0") {
     socket.on("move", (revision, index) => {
       const seat = seatOf(key);
       const r = room.round;
+      // 过期的操作（如连点时第一次已关闭窗口）静默忽略，不提示错误。
+      if (Number.isInteger(revision) && revision < room.revision) return;
       if (!r || seat === undefined || missing().length || revision !== room.revision || !Number.isInteger(index))
         return reject("对局暂停或操作已过期。");
+      // 同一响应窗口中重复应答（连点而窗口未关闭）同样静默忽略。
+      if (r.phase.kind === "响应" && r.phase.replies[seat]) return;
       const action = legalActions(r, seat)[index];
       if (!action) return reject("当前不能执行此操作。");
       // 同一次响应窗口中的多个座位共享版本，避免先到的响应使其他选择过期。

@@ -30,3 +30,20 @@ export function publicCalls(before: TableView, after: TableView): Call[] {
   }
   return [];
 }
+
+export type Claim = { seat: Seat; kind: "吃" | "碰" | "明杠" };
+
+// 玩家在响应窗口 window 中提交吃、碰或明杠后，用窗口关闭后的第一个非响应视图 after 判断是否被抢。
+// 成功、一局结束（结算画面已说明，包括被胡）或找不到抢牌者时返回 undefined。
+// 只比较副露：不依赖 publicCalls 的单步差异或 phase.seat，局域网可能跳过中间状态。
+export function claimLost(window: TableView, after: TableView): Claim | undefined {
+  const w = window.phase;
+  const p = after.phase;
+  if (w.kind !== "响应" || p.kind === "结束") return;
+  for (const seat of seats) {
+    if (seat === window.me || after.melds[seat].length <= window.melds[seat].length) continue;
+    const group = after.melds[seat].at(-1);
+    if (!group?.includes(w.tile)) continue;
+    return { seat, kind: group.length === 4 ? "明杠" : group[0] === group[1] ? "碰" : "吃" };
+  }
+}

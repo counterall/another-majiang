@@ -49,7 +49,8 @@ try {
       if (await page.locator("article h2").isVisible()) return;
       const button = page.locator("nav button").first();
       if (await button.isVisible()) {
-        await button.click();
+        // 连点：第二次点击若已过期应被静默忽略，不出现错误提示。
+        await button.dblclick();
         await page.waitForFunction(() => !document.querySelector("nav button"));
       } else {
         await page.locator("footer button").last().click();
@@ -60,6 +61,7 @@ try {
     assert.fail("对局未结束");
   }
   await Promise.all([play(host), play(guest)]);
+  for (const page of [host, guest]) assert.equal(await page.locator(".notice").count(), 0, "连点不应提示错误");
   const settlement = page => page.locator("article h2, article p:has(b)").allTextContents();
   const [hostResult, guestResult] = await Promise.all([settlement(host), settlement(guest)]);
   assert.equal(hostResult.length, 5);
@@ -85,8 +87,33 @@ try {
   await host.locator(`.s${dealer} .dealer`).waitFor();
   await guest.locator(`.s${(dealer + 3) % 4} .dealer`).waitFor();
   assert.equal((await hand()).length, dealer === 1 ? 14 : 13);
+
+  // 客人掉线，房主放弃本局：回到房间，庄家不变。
+  await guest.goto("about:blank");
+  await host.getByText("对局暂停").waitFor();
+  await host.getByText("等待 来客 重新连接").waitFor();
+  await host.getByRole("button", { name: "放弃本局" }).click();
+  await host.getByText("开始对局").waitFor();
+  assert.match(await host.locator(".place").nth(1).textContent(), /来客.*离线/);
+  await guest.goto(base + "?join");
+  await guest.getByText("等待房主开局").waitFor();
+  await host.getByText("开始对局").click();
+  await guest.getByText("局域网 · 你是南家").waitFor();
+  await host.locator(`.s${dealer} .dealer`).waitFor();
+
+  // 客人掉线不再回来，房主改由电脑接替：显示电脑默认名，对局继续到结束。
+  await guest.goto("about:blank");
+  await host.getByText("对局暂停").waitFor();
+  await host.getByRole("button", { name: "改由电脑接替" }).click();
+  await host.locator(".s1 .badge").getByText("小林").waitFor();
+  assert.equal(await host.locator(".s1 .badge .bot-level").textContent(), "·普通");
+  await guest.goto(base + "?join");
+  await guest.getByText(/牌局进行中/).waitFor();
+  await play(host);
+  await host.getByText("返回房间").waitFor();
+  assert.equal(await host.locator(".notice").count(), 0);
   assert.deepEqual(errors, []);
-  console.log("房主审批、断线重连、混合牌局与结算一致");
+  console.log("房主审批、断线重连、混合牌局与结算一致；放弃本局与电脑接替通过");
 } finally {
   await browser.close();
   await io.close();
