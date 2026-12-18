@@ -266,7 +266,8 @@ export function createTable(canvas: HTMLCanvasElement, context: WebGL2RenderingC
   restyle(initial, words);
 
   function draw(round: TableView, hand: Tile[]) {
-    const { width, height } = canvas.getBoundingClientRect();
+    // 用布局尺寸：触屏竖拿时 #root 整体旋转 90°，getBoundingClientRect 返回的是旋转后的外框。
+    const width = canvas.clientWidth, height = canvas.clientHeight;
     if (!width || !height) return;
     // Fit both axes with one scale; setViewOffset also sets the camera aspect.
     const unit = Math.min(width / 24, height / 16.5);
@@ -328,12 +329,26 @@ export function createTable(canvas: HTMLCanvasElement, context: WebGL2RenderingC
     eye.right = width;
     eye.top = height;
     eye.updateProjectionMatrix();
+    // 屏幕外框（含选中牌的抬起）用 #root 变换的逆矩阵换回布局坐标，再减去画布位置。
+    // #root 固定在左上角且 transform-origin 为左上角，所以它的 transform 就是布局到屏幕的映射。
+    const shell = canvas.closest("#root");
+    const shellTransform = shell ? getComputedStyle(shell).transform : "none";
+    const toLayout = shellTransform === "none" ? new DOMMatrix() : new DOMMatrix(shellTransform).inverse();
+    const layoutBox = (element: Element) => {
+      const r = element.getBoundingClientRect();
+      const points = [[r.left, r.top], [r.right, r.top], [r.left, r.bottom], [r.right, r.bottom]]
+        .map(([x, y]) => toLayout.transformPoint({ x, y }));
+      const xs = points.map(p => p.x), ys = points.map(p => p.y);
+      const left = Math.min(...xs), top = Math.min(...ys);
+      return { left, top, width: Math.max(...xs) - left, height: Math.max(...ys) - top };
+    };
+    const origin = layoutBox(canvas);
     const front = (element: Element, tile: Tile | null) => {
-      const rect = element.getBoundingClientRect();
+      const rect = layoutBox(element);
       const obj = piece(palm, tile);
       obj.scale.setScalar(rect.width);
       obj.rotation.x = -.27;
-      obj.position.set(rect.left + rect.width / 2, height - rect.top - rect.height / 2, 0);
+      obj.position.set(rect.left - origin.left + rect.width / 2, height - (rect.top - origin.top) - rect.height / 2, 0);
     };
     const root = canvas.parentElement!;
     root.querySelectorAll("footer button").forEach((button, i) => front(button, hand[i]));

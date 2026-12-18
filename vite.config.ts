@@ -28,7 +28,7 @@ export default defineConfig({
     injectRegister: false,
     manifest: {
       name: "雀友 · 经典麻将", short_name: "雀友", lang: "zh-CN", start_url: base, scope: base,
-      display: "standalone", theme_color: "#133a32", background_color: "#081f1c",
+      display: "standalone", orientation: "landscape", theme_color: "#133a32", background_color: "#081f1c",
       icons: sizes.map(s => ({ src: `${base}tile-${s}.png`, sizes: `${s}x${s}`, type: "image/png" })),
     },
     workbox: {

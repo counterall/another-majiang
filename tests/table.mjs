@@ -9,6 +9,21 @@ const server = offline ? await preview({ preview: network }) : await createServe
 let browser;
 const fits = () => document.documentElement.scrollWidth <= innerWidth &&
   document.documentElement.scrollHeight <= innerHeight;
+// 触屏竖拿时 #root 顺时针转 90°；任何情况下它的屏幕外框都正好等于视口。
+const shellOf = () => {
+  const root = document.getElementById("root");
+  const r = root.getBoundingClientRect();
+  const near = (a, b) => Math.abs(a - b) < 1;
+  return { rotated: getComputedStyle(root).transform !== "none",
+    exact: near(r.left, 0) && near(r.top, 0) && near(r.width, innerWidth) && near(r.height, innerHeight) };
+};
+// 选中的牌向布局上方抬起：旋转后布局的上方是屏幕右方。点中心仍命中这张牌。
+const liftOf = (button, first) => {
+  const p = button.getBoundingClientRect(), f = first.getBoundingClientRect();
+  const rotated = getComputedStyle(document.getElementById("root")).transform !== "none";
+  const hit = document.elementFromPoint((p.left + p.right) / 2, (p.top + p.bottom) / 2)?.closest("footer button");
+  return { lift: rotated ? p.left - f.left : f.top - p.top, hit: hit === button };
+};
 const lookOf = page => page.locator("html").evaluate(html => [html.dataset.theme, html.dataset.tiles,
   getComputedStyle(html).getPropertyValue("--felt-1").trim(), document.querySelector("meta[name=theme-color]").content]);
 try {
@@ -65,6 +80,7 @@ try {
     assert.equal(await page.locator(".s0 .dealer").textContent(), "庄");
     assert.equal(await hand.count(), 14);
     assert.ok(await page.evaluate(fits));
+    assert.deepEqual(await page.evaluate(shellOf), { rotated: touch && height > width, exact: true });
     // 顶栏按钮不压对家名牌。
     assert.ok(await page.evaluate(() => {
       const badge = document.querySelector(".s2 .badge").getBoundingClientRect();
@@ -118,6 +134,9 @@ try {
       }), "离线时字体应可用");
     }
     await press(hand.last());
+    assert.equal(await hand.last().getAttribute("aria-pressed"), "true");
+    const lift = await hand.last().evaluate(liftOf, await hand.first().elementHandle());
+    assert.ok(lift.lift > 2 && lift.hit, `选中的牌应向上抬起且可点中：${JSON.stringify(lift)}`);
     await press(settings);
     assert.deepEqual(await page.locator(".profiles select").evaluateAll(items => items.map(item => item.value)),
       ["大师", "速攻", "困难", "防守", "普通", "均衡"]);
@@ -199,8 +218,9 @@ try {
     await page.close();
   }
   // WebGL 不可用时回退到二维牌桌：主题、牌型和吉祥话也要生效。
-  for (const [width, height] of [[1366, 768], [390, 844]]) {
-    const page = await browser.newPage({ viewport: { width, height } });
+  // 390×844 触屏会旋转；同尺寸的鼠标窗口（拉窄的桌面浏览器）仍用竖屏布局。
+  for (const [width, height, touch] of [[1366, 768, false], [390, 844, true], [390, 844, false]]) {
+    const page = await browser.newPage({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
     page.setDefaultTimeout(6000);
     const errors = [];
     page.on("pageerror", e => errors.push(e.message));
@@ -224,6 +244,15 @@ try {
     assert.equal(await page.locator("dialog").count(), 0);
     await page.getByRole("button", { name: "外观设置" }).click();
     const look = page.getByRole("dialog", { name: "外观设置" });
+    const rotated = touch && height > width;
+    assert.deepEqual(await page.evaluate(shellOf), { rotated, exact: true });
+    // 弹窗在顶层渲染，单独旋转，居中且整个落在视口内。
+    assert.deepEqual(await look.evaluate(dialog => {
+      const r = dialog.getBoundingClientRect();
+      return [getComputedStyle(dialog).rotate, r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+        Math.abs(r.left + r.right - innerWidth) < 2 && Math.abs(r.top + r.bottom - innerHeight) < 2];
+    }), [rotated ? "90deg" : "none", true, true]);
+    assert.ok(await page.evaluate(fits), "外观弹窗不应产生滚动溢出");
     // 存储失败时提示，但本次打开仍然生效。
     await page.evaluate(() => {
       window.originalSetItem = Storage.prototype.setItem;
@@ -248,7 +277,7 @@ try {
     assert.equal(await blessing.textContent(), text);
     assert.ok(await page.evaluate(fits));
     assert.deepEqual(errors, []);
-    console.log(`${width}×${height} 二维牌桌：外观与吉祥话通过`);
+    console.log(`${width}×${height} ${touch ? "触屏" : "鼠标"}二维牌桌：外观与吉祥话通过`);
     await page.close();
   }
 } finally {
