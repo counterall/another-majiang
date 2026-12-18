@@ -17,19 +17,38 @@ const shellOf = () => {
   return { rotated: getComputedStyle(root).transform !== "none",
     exact: near(r.left, 0) && near(r.top, 0) && near(r.width, innerWidth) && near(r.height, innerHeight) };
 };
-// 选中的牌向布局上方抬起：旋转后布局的上方是屏幕右方。点中心仍命中这张牌。
-const liftOf = (button, first) => {
-  const p = button.getBoundingClientRect(), f = first.getBoundingClientRect();
+// 选中的牌向布局上方抬起（与选中前的屏幕外框比较）：旋转后布局的上方是屏幕右方。点中心仍命中这张牌。
+const liftOf = (button, before) => {
+  const p = button.getBoundingClientRect();
   const rotated = getComputedStyle(document.getElementById("root")).transform !== "none";
   const hit = document.elementFromPoint((p.left + p.right) / 2, (p.top + p.bottom) / 2)?.closest("footer button");
-  return { lift: rotated ? p.left - f.left : f.top - p.top, hit: hit === button };
+  return { lift: rotated ? p.left - before.left : before.top - p.top, hit: hit === button };
+};
+// 3D 牌桌的手牌画在画布上（DOM 按钮透明）。截取按钮屏幕外框的中间部分，平均亮度应是浅色牌面，
+// 而不是深色背景，说明画布上的牌和按钮对齐（旋转时靠 scene.ts 的逆矩阵换算）。
+const brightness = async (page, box) => {
+  const clip = { x: box.x + box.width / 4, y: box.y + box.height / 4, width: box.width / 2, height: box.height / 2 };
+  const png = (await page.screenshot({ clip })).toString("base64");
+  return page.evaluate(async data => {
+    const image = new Image();
+    image.src = data;
+    await image.decode();
+    const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0);
+    const { data: pixels } = context.getImageData(0, 0, image.width, image.height);
+    let sum = 0;
+    for (let i = 0; i < pixels.length; i += 4) sum += .299 * pixels[i] + .587 * pixels[i + 1] + .114 * pixels[i + 2];
+    return sum / (pixels.length / 4);
+  }, `data:image/png;base64,${png}`);
 };
 const lookOf = page => page.locator("html").evaluate(html => [html.dataset.theme, html.dataset.tiles,
   getComputedStyle(html).getPropertyValue("--felt-1").trim(), document.querySelector("meta[name=theme-color]").content]);
 try {
   if (!offline) await server.listen();
   browser = await chromium.launch();
-  for (const [width, height, touch] of [[1366, 768, false], [844, 390, true], [390, 844, true]]) {
+  // 390×844 触屏旋转成横屏布局；同尺寸的鼠标窗口（拉窄的桌面浏览器）仍用竖屏布局和 scene.ts 的 tall 分支。
+  for (const [width, height, touch] of [[1366, 768, false], [844, 390, true], [390, 844, true], [390, 844, false]]) {
     const page = await browser.newPage({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
     page.setDefaultTimeout(6000);
     const errors = [];
@@ -133,10 +152,15 @@ try {
         return face.status === "loaded" && document.fonts.check('16px "LXGW WenKai Queyou"', "雀友");
       }), "离线时字体应可用");
     }
+    const before = await hand.last().evaluate(button => button.getBoundingClientRect().toJSON());
     await press(hand.last());
     assert.equal(await hand.last().getAttribute("aria-pressed"), "true");
-    const lift = await hand.last().evaluate(liftOf, await hand.first().elementHandle());
+    const lift = await hand.last().evaluate(liftOf, before);
     assert.ok(lift.lift > 2 && lift.hit, `选中的牌应向上抬起且可点中：${JSON.stringify(lift)}`);
+    // 画布在 requestAnimationFrame 中重绘，而 rAF 受 page.clock 控制。此时轮到你出牌，电脑不会行动。
+    await page.clock.runFor(100);
+    const light = await brightness(page, await hand.last().boundingBox());
+    assert.ok(light > 115, `画布上选中的牌应与按钮对齐（平均亮度 ${light.toFixed(0)}）`);
     await press(settings);
     assert.deepEqual(await page.locator(".profiles select").evaluateAll(items => items.map(item => item.value)),
       ["大师", "速攻", "困难", "防守", "普通", "均衡"]);
