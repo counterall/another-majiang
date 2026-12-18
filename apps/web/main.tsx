@@ -226,7 +226,11 @@ function Table({ round, replay, names, voices, move, restart, single, lan }: Boa
     (phase.kind === "响应" && phase.source === "出牌" && phase.seat === s ? 1 : 0);
   const clicks = [...seats.map(discarded), ...round.melds.map(groups =>
     groups.reduce((n, group) => n + (group?.length ?? 4), 0)), phase.kind === "结束"].join();
+  // 只在签名变化时响：重新挂载（局域网重连、掉线暂停后恢复）、开启音效或首次创建音频时不响。
+  const lastClicks = useRef(clicks);
   useEffect(() => {
+    if (lastClicks.current === clicks) return;
+    lastClicks.current = clicks;
     if (!ctx || !sound) return;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
