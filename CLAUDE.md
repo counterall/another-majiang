@@ -67,7 +67,13 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
   `import.meta.env.BASE_URL`，不要写死 `/`。
 - **PWA。** Service worker 在 `vite.config.ts` 中生成，在 `main.tsx` 中手动注册，且只在 HTTPS 或本机地址的
   正式构建中注册。Workbox 只预缓存 `html,js,css,png,mp3,woff2,webmanifest`，导航回退只覆盖根路径。
-  新的资源类型或路由需要改配置才能离线使用。
+  新的资源类型或路由需要改配置才能离线使用。清单设了 `orientation: "landscape"`。
+- **触屏竖拿旋转成横屏。** `(orientation: portrait) and (pointer: coarse)` 时 `#root` 顺时针转 90°
+  （`table.css`），原生 `<dialog>` 在顶层渲染，单独旋转。所以布局里**不要直接写 vw/vh/dvh/vmin**，
+  用 `#root > *` 上的 `--vw`/`--vh`/`--vmin`（`calc(n * var(--vw))`）；按尺寸切换的规则用 `@container app`
+  （不要用 `@media` 的宽高/方向，`body` 级规则写在 `#root > *` 上）。竖屏规则只留给拉窄的桌面窗口。
+  在 JS 里取布局尺寸用 `clientWidth`/`offsetWidth`；`getBoundingClientRect` 是旋转后的屏幕外框，
+  需要用 `#root` 变换的逆矩阵换回布局坐标（见 `scene.ts` 手牌叠加）。
 
 ## 联动数据（容易悄悄出错）
 
@@ -90,8 +96,9 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
 
 ## E2E 注意事项
 
-- `tests/table.mjs` 在 1366×768（鼠标）、844×390 和 390×844（触屏）下运行，并断言**页面不出现滚动溢出**。
-  布局改动必须适配手机。
+- `tests/table.mjs` 在 1366×768（鼠标）、844×390、390×844（触屏）和 390×844（鼠标）下运行，并断言**页面不出现滚动溢出**。
+  布局改动必须适配手机。390×844 触屏一轮是旋转过的横屏布局（`#root` 外框等于视口），
+  390×844 鼠标一轮是拉窄的桌面窗口，仍用竖屏布局。
 - 它用 LCG 固定 `Math.random`，并用 `page.clock` 每次推进 4 秒等电脑出牌，然后断言精确值。
   电脑的出牌节奏必须通过 `setTimeout`/`thinkingDelay` 实现（< 4 秒）。
 - 选择器依赖中文可见文字和 aria 标签（`小林难度`、`复盘本局` 等）及结构（`footer button`、`.center` 等）。
