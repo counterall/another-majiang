@@ -220,10 +220,22 @@ try {
     const text = await blessing.textContent();
     assert.ok(blessings.includes(text), `吉祥话应在列表中：${text}`);
     assert.equal(await blessing.evaluate(e => getComputedStyle(e).pointerEvents), "none");
+    // 弹窗只在打开时挂载。
+    assert.equal(await page.locator("dialog").count(), 0);
     await page.getByRole("button", { name: "外观设置" }).click();
     const look = page.getByRole("dialog", { name: "外观设置" });
+    // 存储失败时提示，但本次打开仍然生效。
+    await page.evaluate(() => {
+      window.originalSetItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = () => { throw new DOMException("full", "QuotaExceededError"); };
+    });
     await look.getByRole("radio", { name: "绛紫" }).click();
     await look.getByRole("radio", { name: "黑金" }).click();
+    assert.match(await look.getByRole("alert").textContent(), /本地保存失败/);
+    assert.deepEqual((await lookOf(page)).slice(0, 2), ["绛紫", "黑金"]);
+    assert.ok(await look.getByRole("radio", { name: "黑金" }).isChecked());
+    assert.equal(await page.evaluate(() => localStorage.getItem("queyou.look.v1")), null);
+    await page.evaluate(() => { Storage.prototype.setItem = window.originalSetItem; });
     await look.getByRole("button", { name: "完成" }).click();
     await look.waitFor({ state: "detached" });
     assert.match(await page.locator(".felt").evaluate(e => getComputedStyle(e).backgroundImage), /rgb\(124, 76, 150\)/);
