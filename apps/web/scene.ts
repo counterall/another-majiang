@@ -162,9 +162,6 @@ export function createTable(canvas: HTMLCanvasElement, context: WebGL2RenderingC
     const center = tall ? .44 : .406;
     camera.zoom = unit * 2 * camera.position.length() * Math.tan(T.MathUtils.degToRad(camera.fov / 2)) / height;
     camera.setViewOffset(width, height, 0, height * (.5 - center), width, height);
-    const feltLayer = canvas.parentElement!.querySelector<HTMLElement>(".felt")!;
-    feltLayer.style.setProperty("--unit", `${unit}px`);
-    feltLayer.style.setProperty("--center", `${center * 100}%`);
     base.scale.y = rails.scale.z = Math.max(1, height / (unit * 15));
     const density = Math.min(devicePixelRatio, 2);
     if (renderer.getPixelRatio() !== density) renderer.setPixelRatio(density);

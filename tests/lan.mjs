@@ -69,11 +69,22 @@ try {
     await page.getByText(`复盘教练 · 联机 · ${wind}家`).waitFor();
     await page.getByText("关闭").click();
   }
+  // 房主（0 号座位）坐庄；胡牌则连庄，否则（包括流局）由下家来客坐庄。
+  assert.equal(await host.locator(".s0 .dealer").count(), 1);
+  const hostName = hostResult[1].replace(/^东 · /, "").replace(/ \S+ 分$/, "");
+  const winners = hostResult[0] === "流局" ? "" : (await host.locator("article p").first().textContent()).split(" · ").at(-1);
+  const dealer = winners.replace(/胡牌$/, "").split("、").includes(hostName) ? 0 : 1;
   await host.getByText("返回房间").click();
   await guest.getByText("等待房主开局").waitFor();
   await guest.getByText("战绩与复盘").click();
   await guest.locator(".game-row").waitFor();
   assert.equal(await guest.locator(".game-row").count(), 1);
+  await guest.getByText("关闭").click();
+  await host.getByText("开始对局").click();
+  await guest.getByText("局域网 · 你是南家").waitFor();
+  await host.locator(`.s${dealer} .dealer`).waitFor();
+  await guest.locator(`.s${(dealer + 3) % 4} .dealer`).waitFor();
+  assert.equal((await hand()).length, dealer === 1 ? 14 : 13);
   assert.deepEqual(errors, []);
   console.log("房主审批、断线重连、混合牌局与结算一致");
 } finally {

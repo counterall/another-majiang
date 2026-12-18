@@ -41,7 +41,8 @@ function sampler(view: View) {
     const hands = seats.map(s => s === view.seat ? view.hand : pool.splice(0, 13 - 3 * melds[s].length));
     if (pool.length !== view.remaining) throw new Error("采样牌数与公开信息不符");
     const phase = view.phase.kind === "响应" ? { ...view.phase, replies: {} } : view.phase;
-    return { hands, melds, wall: pool, rivers: view.rivers, scores: view.scores, phase };
+    // 推演不依赖庄家。
+    return { hands, melds, wall: pool, rivers: view.rivers, scores: view.scores, dealer: 0 as const, phase };
   };
 }
 

@@ -27,3 +27,13 @@ test("真人摸切与三家电脑交替至结算", () => {
   }
   assert.equal(round.phase.kind, "结束");
 });
+
+test("电脑坐庄时由电脑先行动，真人拿 13 张", () => {
+  const round = startRound(() => 0.37, 3);
+  assert.equal(round.hands[0].length, 13);
+  assert.equal(nextSeat(round), 3);
+  assert.throws(() => advance(round, 0, { kind: "出牌", tile: round.hands[0][0] }));
+  const next = advance(round, 3);
+  assert.equal(next.hands[3].length, 13);
+  assert.notEqual(next.phase.kind, "结束");
+});

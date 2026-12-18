@@ -12,7 +12,7 @@ export function tableView(r: Round, me: Seat) {
   return {
     me, phase, actions: legalActions(r, me), hand: r.hands[me],
     remaining: r.wall.length, counts: r.hands.map(h => h.length),
-    rivers: r.rivers, scores: r.scores,
+    rivers: r.rivers, scores: r.scores, dealer: r.dealer,
     melds: r.melds.map((groups, i) => groups.map(m =>
       i !== me && m.kind === "暗杠" ? null : m.tiles)),
   };

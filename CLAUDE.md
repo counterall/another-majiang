@@ -29,7 +29,9 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
 ## 代码位置
 
 - `packages/engine/`：纯规则。`round.ts` 为状态机（`startRound`、`legalActions`、`play`；阶段
-  出牌 → 响应 → 结束）。`score.ts` 计番（上限 5）与零和结算 `settle`。`table.ts` 的 `tableView`
+  出牌 → 响应 → 结束）。`score.ts` 计番（上限 5）与零和结算 `settle`。
+  庄家：`startRound(random, dealer)` 由庄家拿 14 张先行动，`nextDealer` 按「庄家胡牌连庄，否则下家坐庄」
+  决定下一局；风位按座位固定（0 号座位为东），不随庄家轮换。`table.ts` 的 `tableView`
   是玩家可见内容，`view.ts` 的 `botView` 是电脑与复盘的输入。`calls.ts` 比较前后两个视图得出报牌语音。
 - `packages/ai/`：`bot.ts` 的 `decide(view, profile)`。`profile.ts` 定义难度 新手…大师 × 牌风及启发式评估。
   `efficiency.ts` 计算向听。`search.ts` 对隐藏手牌采样做蒙特卡洛推演（专家 64 / 大师 256 次）。
@@ -67,9 +69,10 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
 - **`tiles` 顺序（`engine/tiles.ts`）和 `phrases`（`engine/calls.ts`）决定语音片段下标。**
   `voice.ts` 按 `(voice × phrases.length + 短语下标) × 2 + variant` 在 `voiceOffsets.ts` 中取片段
   （4 种声音 × 41 个短语 × 2 遍朗读）。调整顺序或增加条目而不重新生成 `mandarin.mp3` 和时间偏移，
-  就会播错语音。`tiles` 顺序还决定固定种子的发牌结果（单元测试、simulate、E2E 中的 `余牌83`）和手牌排序。
+  就会播错语音。`tiles` 顺序还决定固定种子的发牌结果（单元测试、simulate）和手牌排序。
 - **持久化格式没有迁移：**
   - `.queyou/table.json`：整个局域网房间，包括进行中的 `Round`，服务器启动时原样读回。
+    新增字段须在读回后补默认值（如 `room.dealer ??= 0`）。
   - IndexedDB `queyou-history` v1（store `games`，索引 `date`，保留最近 100 局）。记录中每一步存有
     `botView` 和动作，整局另存最终的 `TableView`（`final`），结构变化会使已保存对局无法复盘。需提升数据库版本并在 `upgrade` 中处理。
   - localStorage `queyou.opponents.v1`：结构变化时提升后缀。`queyou.host`/`queyou.guest` 是服务器会校验的

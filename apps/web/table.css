@@ -38,16 +38,13 @@ button:disabled { cursor: default }
 .seat, .center { position: absolute; display: flex; align-items: center; justify-content: center }
 .center {
   left: 50%; top: 50%; transform: translate(-50%, -50%);
-  flex-direction: column;
-  width: 26%; height: 30%;
+  max-width: 30%; padding: .9em 1.4em; text-align: center;
   font-size: clamp(12px, 3cqh, 19px);
   background: #062e28db;
   border: 3px double #c59e62;
   border-radius: 2cqh;
   box-shadow: 0 4px 14px #08241b88;
 }
-.center b { color: #ffdf93; font: bold min(9cqh, 7cqw) Georgia, serif }
-.center small { color: #bad5c8; letter-spacing: .2em }
 .seat { gap: 1cqh; flex-direction: column }
 .s2, .s0 { width: 32%; height: 33%; left: 34% }
 .s2 { top: 1%; justify-content: flex-start }
@@ -55,9 +52,32 @@ button:disabled { cursor: default }
 .s1, .s3 { top: 7%; width: 31%; height: 86% }
 .s1 { right: 2%; padding-right: 5% }
 .s3 { left: 2%; padding-left: 5% }
-.badge { background: #062f2baf; border: 1px solid #b2d9ba66; border-radius: 2em; padding: .2em .8em; font-size: clamp(12px, 2.6cqh, 17px) }
-.badge b { color: #f9cd79 }
+.badge { position: relative; background: #062f2baf; border: 1px solid #b2d9ba66; border-radius: 2em; padding: .2em .8em; font-size: clamp(12px, 2.6cqh, 17px) }
+.badge b { position: relative; color: #f9cd79 }
 .badge .bot-level { color: #f9cd79; font-size: .9em }
+.dealer {
+  display: inline-block; margin-left: .3em; padding: 0 .25em; border-radius: .3em;
+  font: bold .75em/1.35 sans-serif; font-style: normal; color: #4a1608; background: #f9cd79;
+}
+/* 吃碰杠弹字：贴在名牌朝牌桌中间的一侧，只动画 transform/opacity，不接收点击。 */
+.call-pop {
+  position: absolute; z-index: 1; pointer-events: none; white-space: nowrap;
+  font: 900 2.4em/1 "Noto Serif SC", "Songti SC", serif; color: #ffd35c;
+  -webkit-text-stroke: .06em #3b1500; paint-order: stroke fill;
+  text-shadow: 0 .04em 0 #3b1500, 0 0 .3em #000b;
+  translate: -50% -50%; animation: call-pop 1.5s ease-out both;
+}
+.s0 .call-pop { left: 50%; bottom: 100%; translate: -50% -.15em }
+.s2 .call-pop { left: 50%; top: 100%; translate: -50% .15em }
+.s1 .call-pop { right: 100%; top: 50%; translate: -.15em -50% }
+.s3 .call-pop { left: 100%; top: 50%; translate: .15em -50% }
+@keyframes call-pop {
+  0% { scale: .3; opacity: 0 }
+  13% { scale: 1.15; opacity: 1 }
+  20% { scale: 1 }
+  80% { opacity: 1 }
+  100% { scale: 1; opacity: 0 }
+}
 .active { background: #785124; border-color: #ffdf89; box-shadow: 0 0 15px #ffc65b55 }
 .rack, .group { gap: 1px }
 .rack { --w: min(2.9cqh, 1.65cqw) }
@@ -118,7 +138,6 @@ article button { margin: 4px }
 @media (max-height: 520px), (max-width: 640px) {
   body { font-size: 12px }
   header { gap: 6px }
-  .center { width: 32% }
   .river { --w: min(6.4cqh, 3.4cqw) }
   .rack { --w: min(4cqh, 1.55cqw) }
   .s0 .river, .s2 .river { grid-template-columns: repeat(6, var(--w)) }

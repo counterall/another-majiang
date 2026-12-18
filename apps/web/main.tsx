@@ -2,11 +2,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { advance, nextSeat, thinkingDelay } from "../../packages/ai/single.ts";
 import { levels, styles, usesSearch, type Profile } from "../../packages/ai/profile.ts";
-import { play, sequence, startRound, type Action } from "../../packages/engine/round.ts";
+import { nextDealer, play, sequence, startRound, type Action } from "../../packages/engine/round.ts";
+import type { Seat } from "../../packages/engine/score.ts";
 import { botView } from "../../packages/engine/view.ts";
 import { seats, winds, tableView, type TableView } from "../../packages/engine/table.ts";
 import { bots as opponents, defaults, shuffleVoices, type Opponents, type Snapshot } from "../../packages/lan/protocol.ts";
 import { useVoice } from "./voice.ts";
+import { useCallPop } from "./callPop.ts";
 import { Lan } from "./Lan.tsx";
 import { tiles, type Tile } from "../../packages/engine/tiles.ts";
 import { Face } from "./Face.tsx";
@@ -20,7 +22,7 @@ import "./immersive.css";
 const singleNames = ["你", "小林", "老周", "阿晴"];
 const singleHumans = [true, false, false, false];
 const score = (n: number) => n > 0 ? `+${n}` : n;
-const deal = () => startRound(Math.random);
+const deal = (dealer: Seat = 0) => startRound(Math.random, dealer);
 const storageKey = "queyou.opponents.v1";
 const newReplay = (): Replay => ({ id: crypto.getRandomValues(new Uint32Array(4)).join("-"), steps: [] });
 
@@ -75,7 +77,7 @@ function River({ river }: { river: Tile[] }) {
 
 function Single() {
   const offline = useOfflineStatus();
-  const [round, setRound] = useState(deal);
+  const [round, setRound] = useState(() => deal());
   const [voices, setVoices] = useState(shuffleVoices);
   const [replay, setReplay] = useState(newReplay);
   const [paused, pause] = useState(false);
@@ -127,7 +129,10 @@ function Single() {
         setReplay({ ...replay, steps: [...replay.steps, { view: botView(round, 0), action }] });
         setRound(next);
       }}
-      restart={() => { pause(false); setReplay(newReplay()); setVoices(shuffleVoices()); setRound(deal()); }}
+      restart={() => { pause(false); setReplay(newReplay()); setVoices(shuffleVoices());
+        // 一局结束后按胡牌结果换庄；中途重新开局保持当前庄家。
+        setRound(deal(phase.kind === "结束" ? nextDealer(round) : round.dealer));
+      }}
       single={{ paused, pause, profiles, configure, warning, offline, turn }}/>
   </>;
 }
@@ -160,6 +165,8 @@ function Table({ round, replay, names, voices, move, restart, single, lan }: Boa
   const [sound, setSound] = useState(() => !muted);
   const paused = single?.paused ?? false;
   const ctx = useVoice(round, voices, lan?.humans ?? singleHumans, sound && !paused);
+  const pop = useCallPop(round);
+  const dealer = round.dealer;
   const { me, phase, actions } = round;
   const [saved, setSaved] = useState("");
   useEffect(() => {
@@ -248,13 +255,11 @@ function Table({ round, replay, names, voices, move, restart, single, lan }: Boa
       </button>}
     </header>
     <section className="felt">
-      <div className="center">
-        <small>余牌</small><b>{String(round.remaining).padStart(2, "0")}</b>
-        {!immersive && <span aria-live="polite">{status}</span>}
-      </div>
+      {!immersive && <div className="center"><span aria-live="polite">{status}</span></div>}
       {seats.map(s => <div key={s} className={`seat s${(s - me + 4) % 4}`}>
         <div className={turn === s ? "badge active" : "badge"}>
-          <b>{winds[s]}</b> <span>{s === me ? "你" : playerName(s)} {s === 0 && "· 庄"}</span> <em>{score(round.scores[s])}</em>
+          <b>{winds[s]}{s === dealer && <i className="dealer" title="庄家">庄</i>}</b> <span>{s === me ? "你" : playerName(s)}</span> <em>{score(round.scores[s])}</em>
+          {pop?.seat === s && <strong key={pop.id} className="call-pop" aria-hidden="true">{pop.text}</strong>}
         </div>
         <div className="rack">
           {s !== me && Array.from({ length: round.counts[s] }, (_, i) => <i key={i}/>)}

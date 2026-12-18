@@ -9,7 +9,7 @@ import sirv from "sirv";
 import { decide } from "../../packages/ai/bot.ts";
 import { thinkingDelay } from "../../packages/ai/single.ts";
 import { levels, styles, usesSearch } from "../../packages/ai/profile.ts";
-import { legalActions, play, startRound, type Action, type Round } from "../../packages/engine/round.ts";
+import { legalActions, nextDealer, play, startRound, type Action, type Round } from "../../packages/engine/round.ts";
 import { botView } from "../../packages/engine/view.ts";
 import { seats, tableView } from "../../packages/engine/table.ts";
 import type { Seat } from "../../packages/engine/score.ts";
@@ -21,6 +21,8 @@ type Room = {
   players: (Player | null)[];
   profiles: Opponents;
   round?: Round;
+  // 下一次开局的庄家；对局中与 round.dealer 相同。
+  dealer: Seat;
   records?: Replay[];
   revision: number;
 };
@@ -29,9 +31,12 @@ export function serve(port: number, directory: string, host = "0.0.0.0") {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const file = `${directory}/table.json`;
   const room: Room = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {
-    players: [null, null, null, null], profiles: structuredClone(defaults), revision: 0, voices: shuffleVoices(),
+    players: [null, null, null, null], profiles: structuredClone(defaults), revision: 0, voices: shuffleVoices(), dealer: 0,
   };
   room.voices ??= shuffleVoices();
+  // 旧版 table.json 没有庄家字段。
+  room.dealer ??= 0;
+  if (room.round) room.round.dealer ??= 0;
   const http = createServer(sirv("dist"));
   const io = new Server<Commands, Updates>(http, {
     transports: ["websocket"], pingInterval: 3500, pingTimeout: 5000, maxHttpBufferSize: 4096,
@@ -157,7 +162,7 @@ export function serve(port: number, directory: string, host = "0.0.0.0") {
     socket.on("start", () => {
       if (!isHost() || room.round || missing().length || pending.size)
         return reject("请先处理申请，并确认所有玩家在线。");
-      room.round = startRound(Math.random);
+      room.round = startRound(Math.random, room.dealer);
       room.voices = shuffleVoices();
       room.records = seats.map(() => ({ id: randomUUID(), steps: [] }));
       room.revision++;
@@ -165,6 +170,7 @@ export function serve(port: number, directory: string, host = "0.0.0.0") {
     });
     socket.on("lobby", () => {
       if (!isHost() || room.round?.phase.kind !== "结束") return reject("本局尚未结束。");
+      room.dealer = nextDealer(room.round);
       delete room.round;
       delete room.records;
       update();

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { legalActions, play, startRound, type Round } from "./round.ts";
+import { legalActions, nextDealer, play, startRound, type Round } from "./round.ts";
 import { type Tile } from "./tiles.ts";
 
 const waiting: Tile[] = [
@@ -81,4 +81,34 @@ test("从发牌到流局，逐轮摸打并保留全部 136 张牌", () => {
   assert.deepEqual(r.phase, { kind: "结束", result: "流局" });
   assert.equal(r.rivers.flat().length + r.hands.flat().length, 136);
   assert.throws(() => play(r, 0, { kind: "出牌", tile: r.hands[0][0] }));
+});
+
+test("庄家拿 14 张并先行动，dealer = 0 时发牌结果不变", () => {
+  const base = startRound(() => 0.37);
+  assert.equal(base.dealer, 0);
+  assert.deepEqual(startRound(() => 0.37, 0), base);
+  const r = startRound(() => 0.37, 2);
+  assert.deepEqual(r.hands.map(h => h.length), [13, 13, 14, 13]);
+  assert.deepEqual(r.phase, { kind: "出牌", seat: 2, source: "摸牌" });
+  assert.equal(r.dealer, 2);
+  // 洗牌顺序与庄家无关：前 13 张相同，第 14 张改发给庄家。
+  assert.deepEqual(r.hands[2].slice(0, 13), base.hands[2]);
+  assert.equal(r.hands[2][13], base.hands[0][13]);
+  assert.deepEqual(r.wall, base.wall);
+});
+
+test("庄家胡牌连庄，否则（包括流局）下家坐庄", () => {
+  const r = startRound(() => 0.5, 1);
+  const end = (phase: Round["phase"]) => nextDealer({ ...r, phase });
+  assert.equal(end({ kind: "结束", result: "自摸", winner: 1 }), 1);
+  assert.equal(end({ kind: "结束", result: "杠上开花", winner: 1 }), 1);
+  assert.equal(end({ kind: "结束", result: "自摸", winner: 3 }), 2);
+  assert.equal(end({ kind: "结束", result: "点炮", payer: 0, winners: [1], tile: "五万" }), 1);
+  assert.equal(end({ kind: "结束", result: "点炮", payer: 1, winners: [2], tile: "五万" }), 2);
+  assert.equal(end({ kind: "结束", result: "点炮", payer: 0, winners: [3, 1], tile: "五万" }), 1);
+  assert.equal(end({ kind: "结束", result: "点炮", payer: 1, winners: [2, 3], tile: "五万" }), 2);
+  assert.equal(end({ kind: "结束", result: "抢杠胡", payer: 2, winners: [1], tile: "五万" }), 1);
+  assert.equal(end({ kind: "结束", result: "抢杠胡", payer: 1, winners: [0], tile: "五万" }), 2);
+  assert.equal(end({ kind: "结束", result: "流局" }), 2);
+  assert.equal(nextDealer({ ...r, dealer: 3, phase: { kind: "结束", result: "流局" } }), 0);
 });

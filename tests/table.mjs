@@ -22,6 +22,23 @@ try {
         window.calls.push({ time, offset, duration, length: this.buffer.duration });
         return start.call(this, time, offset, duration);
       };
+      // 记录吃碰杠弹字（由计时器移除，测试中可能来不及读到）。
+      window.pops = [];
+      new MutationObserver(records => {
+        for (const r of records) for (const node of r.addedNodes) {
+          if (node instanceof Element && node.matches(".call-pop")) {
+            // 按动画最大放大倍数检查弹字不产生滚动溢出。
+            node.style.animation = "none";
+            node.style.scale = "1.15";
+            const fits = document.documentElement.scrollWidth <= innerWidth &&
+              document.documentElement.scrollHeight <= innerHeight;
+            node.style.animation = node.style.scale = "";
+            window.pops.push({ text: node.textContent, hidden: node.getAttribute("aria-hidden"),
+              events: getComputedStyle(node).pointerEvents, fits,
+              seat: node.closest(".seat").className.match(/s\d/)[0] });
+          }
+        }
+      }).observe(document, { childList: true, subtree: true });
       let seed = 42;
       Math.random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
     });
@@ -30,7 +47,10 @@ try {
     const hand = page.locator("footer button");
     await hand.first().waitFor();
     await page.locator(".immersive canvas").waitFor();
-    assert.equal(await page.locator(".center").textContent(), "余牌83");
+    // 沉浸模式不显示正中的余牌提示；你坐庄，拿 14 张。
+    assert.equal(await page.locator(".center").count(), 0);
+    assert.equal(await page.locator(".dealer").count(), 1);
+    assert.equal(await page.locator(".s0 .dealer").textContent(), "庄");
     assert.equal(await hand.count(), 14);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
       document.documentElement.scrollHeight <= innerHeight));
@@ -72,13 +92,41 @@ try {
       assert.ok(call.duration > 0 && call.offset + call.duration <= call.length + .05);
       if (i) assert.ok(call.time >= calls[i - 1].time + calls[i - 1].duration);
     }
+    const pops = await page.evaluate(() => window.pops);
+    assert.ok(pops.length > 0, "固定种子应出现吃碰杠");
+    for (const seat of ["s0", "s1", "s2", "s3"]) {
+      const melds = await page.locator(`.${seat} .rack .group`).count();
+      // 补杠不新增副露，所以弹字次数不少于副露数。
+      assert.ok(pops.filter(pop => pop.seat === seat).length >= melds, `${seat} 每次吃碰杠都应弹字`);
+    }
+    for (const pop of pops) {
+      assert.ok(["吃", "碰", "杠"].includes(pop.text));
+      assert.equal(pop.hidden, "true");
+      assert.equal(pop.events, "none");
+      assert.ok(pop.fits, "弹字不应产生滚动溢出");
+    }
+    // 你胡牌则连庄，否则（包括流局）由下家小林坐庄。
+    const result = await page.locator("article h2").textContent();
+    const winners = result === "流局" ? "" : (await page.locator("article p").first().textContent()).split(" · ").at(-1);
+    const kept = winners.includes("你");
     await press(page.getByText("复盘本局"));
     await page.getByText(/教练建议：/).waitFor();
+    // 复盘页保留余牌张数。
+    await page.getByText(/^余牌 \d+ 张/).first().waitFor();
     await press(page.getByText("战绩列表"));
     assert.equal(await page.locator(".game-row").count(), 1);
     await press(page.getByText("关闭"));
     await press(page.getByText("再来一局"));
-    assert.equal(await hand.count(), 14);
+    await page.locator(`.${kept ? "s0" : "s1"} .dealer`).waitFor();
+    assert.equal(await page.locator(".dealer").count(), 1);
+    assert.equal(await hand.count(), kept ? 14 : 13);
+    // 暂停菜单中途重新开局，庄家不变。
+    await press(settings);
+    await press(page.getByRole("button", { name: "重新开局" }));
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    assert.equal(await page.locator(`.${kept ? "s0" : "s1"} .dealer`).count(), 1);
+    assert.equal(await page.locator(".dealer").count(), 1);
+    assert.equal(await hand.count(), kept ? 14 : 13);
     await page.reload();
     await press(settings);
     await press(page.getByText("战绩与复盘"));

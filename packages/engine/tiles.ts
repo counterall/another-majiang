@@ -7,7 +7,8 @@ export const tiles = [
 
 export type Tile = typeof tiles[number];
 
-export function deal(random: () => number) {
+// 庄家多拿第 14 张；洗牌顺序与庄家无关，固定种子在 dealer = 0 时结果不变。
+export function deal(random: () => number, dealer = 0) {
   const wall = tiles.flatMap(tile => [tile, tile, tile, tile]);
   for (let i = wall.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));
@@ -17,6 +18,6 @@ export function deal(random: () => number) {
     [wall[i], wall[j]] = [wall[j], wall[i]];
   }
   const hands = Array.from({ length: 4 }, () => wall.splice(0, 13));
-  hands[0].push(...wall.splice(0, 1));
+  hands[dealer].push(...wall.splice(0, 1));
   return { hands, wall };
 }

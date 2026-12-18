@@ -24,17 +24,26 @@ export interface Round {
   rivers: Tile[][];
   melds: Meld[][];
   scores: number[];
+  dealer: Seat;
   phase: Phase;
 }
 
 const seats = [0, 1, 2, 3] as const;
 const next = (seat: Seat) => seats[(seat + 1) % 4];
 
-export function startRound(random: () => number): Round {
+export function startRound(random: () => number, dealer: Seat = 0): Round {
   return {
-    ...deal(random), rivers: seats.map(() => []), melds: seats.map(() => []),
-    scores: [0, 0, 0, 0], phase: { kind: "出牌", seat: 0, source: "摸牌" },
+    ...deal(random, dealer), rivers: seats.map(() => []), melds: seats.map(() => []),
+    scores: [0, 0, 0, 0], dealer, phase: { kind: "出牌", seat: dealer, source: "摸牌" },
   };
+}
+
+// 下一局的庄家：庄家胡牌（含一炮多响中的一家）则连庄，否则（包括流局）由下家坐庄。
+export function nextDealer(r: Round): Seat {
+  const p = r.phase;
+  const won = p.kind === "结束" && p.result !== "流局" &&
+    ("winner" in p ? p.winner === r.dealer : p.winners.includes(r.dealer));
+  return won ? r.dealer : next(r.dealer);
 }
 
 function canWin(hand: Tile[], melds: Meld[]) {
