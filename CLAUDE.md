@@ -9,7 +9,9 @@
 `import.meta.main` 需要 24.2 及以上。
 
 - `npm ci`，首次运行 E2E 前执行一次 `npx playwright install chromium`
-- `npm test`：单元测试（`node --test packages/*/*.test.ts`；放在 `apps/` 下的测试不会被执行）
+- `npm test`：单元测试（`node --test packages/*/*.test.ts apps/web/*.test.ts`；其他位置的测试不会被执行，
+  `apps/web` 下的测试只能测不访问 DOM 的模块，如 `look.ts`）
+- `npm run font`：重新生成霞鹜文楷子集（下载固定版本原字体并校验 sha256；离线时 `npm run font -- <ttf 路径>`）
 - `npm run typecheck`：`tsc --noEmit`（不检查 `tests/*.mjs` 和 `vite.config.ts`）
 - `npm run dev`：Vite，**仅单机**（`?host`/`?join` 需要局域网服务器）
 - `npm run build`：typecheck + `vite build` → `dist/`
@@ -40,6 +42,8 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
   `defaults`、`bots`、`shuffleVoices`（单机也会用到）。
 - `apps/web/`：React 19 + three.js 客户端。`main.tsx` 为单机，并把 `?host`/`?join` 交给 `Lan.tsx`。
   `scene.ts` 为 3D 牌桌。`Review.tsx`/`history.ts` 负责战绩与复盘。`voice.ts` 播放报牌语音。
+  `look.ts` 为外观（主题、牌型、吉祥话）：页面颜色在 `table.css` 的 `[data-theme]`/`[data-tiles]` 变量中，
+  3D 颜色和光色在 `look.ts` 的表中，增改主题或牌型两边都要改。
 - `apps/server/lan.ts`：局域网服务器。两个应用各有一个 `decision.worker.ts` 用于高难度电脑。
 
 ## 规则
@@ -62,7 +66,7 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
 - **基础路径。** Vite 的 `base` 取自 `BASE_PATH`（CI 中为 `/<仓库名>/`）。使用
   `import.meta.env.BASE_URL`，不要写死 `/`。
 - **PWA。** Service worker 在 `vite.config.ts` 中生成，在 `main.tsx` 中手动注册，且只在 HTTPS 或本机地址的
-  正式构建中注册。Workbox 只预缓存 `html,js,css,png,mp3,webmanifest`，导航回退只覆盖根路径。
+  正式构建中注册。Workbox 只预缓存 `html,js,css,png,mp3,woff2,webmanifest`，导航回退只覆盖根路径。
   新的资源类型或路由需要改配置才能离线使用。
 
 ## 联动数据（容易悄悄出错）
@@ -76,8 +80,13 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
     新增字段须在读回后补默认值（如 `room.dealer ??= 0`）。
   - IndexedDB `queyou-history` v1（store `games`，索引 `date`，保留最近 100 局）。记录中每一步存有
     `botView` 和动作，整局另存最终的 `TableView`（`final`），结构变化会使已保存对局无法复盘。需提升数据库版本并在 `upgrade` 中处理。
+  - localStorage `queyou.look.v1`（外观，`{ theme, tiles }`，两项分别校验，无效项回到默认）。
   - localStorage `queyou.opponents.v1`：结构变化时提升后缀。`queyou.host`/`queyou.guest` 是服务器会校验的
     48 位十六进制身份密钥，保持格式不变。
+
+- **霞鹜文楷子集（`apps/web/fonts/`，OFL）只含 `scripts/font-glyphs.ts` 中的字。** 用这个字体
+  （`"LXGW WenKai Queyou"`）显示的新文字必须先加进字表并运行 `npm run font`，否则缺字回退到系统字体。
+  吉祥话直接取自 `look.ts`，增改后同样要重新生成。
 
 ## E2E 注意事项
 

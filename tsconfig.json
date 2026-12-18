@@ -8,5 +8,5 @@
     "noEmit": true,
     "strict": true
   },
-  "include": ["packages/**/*.ts", "apps/web/**/*.tsx", "apps/web/**/*.ts", "apps/server/**/*.ts"]
+  "include": ["packages/**/*.ts", "apps/web/**/*.tsx", "apps/web/**/*.ts", "apps/server/**/*.ts", "scripts/**/*.ts"]
 }

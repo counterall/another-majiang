@@ -1,38 +1,81 @@
+/* 主题：页面颜色收敛为以下变量（3D 颜色在 look.ts）。金色、银色（--trim）只用来描边。 */
+:root, [data-theme="翡翠绿"] {
+  --bg: #081f1c; --page: #153530; --panel: #133a32; --panel-2: #082a25;
+  --felt-1: #20816a; --felt-2: #0c5447; --felt-3: #06392f; --rim: #593a29;
+  --trim: #bc9559; --accent: #f9cd79; --metal-1: #ffedb6; --metal-2: #ddab57;
+  --sky-1: #587488; --sky-2: #0b2336; --sky-3: #030e1a; --chip-1: #19455b; --chip-2: #041725;
+  --disc-1: #289b9e; --disc-2: #113c53;
+}
+[data-theme="中国红"] {
+  --bg: #1d0707; --page: #3b1110; --panel: #3d1214; --panel-2: #2a0b0c;
+  --felt-1: #b3323a; --felt-2: #861b22; --felt-3: #560d13; --rim: #3a170d;
+  --trim: #d6a956; --accent: #f8d283; --metal-1: #ffedb6; --metal-2: #ddab57;
+  --sky-1: #8c4a3f; --sky-2: #3a0e11; --sky-3: #160405; --chip-1: #6e2024; --chip-2: #2a0709;
+  --disc-1: #b98a3e; --disc-2: #5a2a10;
+}
+[data-theme="绛紫"] {
+  --bg: #130a1a; --page: #2c1838; --panel: #2e1a3a; --panel-2: #1d0f27;
+  --felt-1: #7c4c96; --felt-2: #552a6e; --felt-3: #33164a; --rim: #2a1a30;
+  --trim: #c3c8d2; --accent: #eadcff; --metal-1: #f6f7fa; --metal-2: #aeb4c0;
+  --sky-1: #6c5a88; --sky-2: #24133a; --sky-3: #0c0616; --chip-1: #4a2c66; --chip-2: #1a0c28;
+  --disc-1: #8d6fb5; --disc-2: #3a2356;
+}
+/* 牌型：只换牌身与牌背，牌面图案不变。 */
+:root, [data-tiles="象牙翡翠"] {
+  --face-1: #fffff8; --face-2: #f8edd1; --side: #b7a88c;
+  --back-1: #257e73; --back-2: #12423d; --back-line: #c9b780; --back-grain: none;
+}
+[data-tiles="竹背"] {
+  --face-1: #fffdf2; --face-2: #f5e8c4; --side: #b39c6a;
+  --back-1: #ddb75e; --back-2: #a47f2e; --back-line: #6b5420;
+  --back-grain: repeating-linear-gradient(90deg, #0000 0 3px, #5c46181c 3px 4px),
+    linear-gradient(#0000 46%, #6b54204d 46% 54%, #0000 54%);
+}
+[data-tiles="黑金"] {
+  --face-1: #fffff8; --face-2: #f2ead6; --side: #a89c84;
+  --back-1: #3a3a3e; --back-2: #0c0c0e; --back-line: #e2b85c; --back-grain: none;
+}
+@font-face {
+  font-family: "LXGW WenKai Queyou";
+  src: url("./fonts/lxgw-wenkai-queyou.woff2") format("woff2");
+  font-weight: 100 900; /* 只有一个字重，不让浏览器合成粗体 */
+  font-display: swap;
+}
 * { box-sizing: border-box }
-body { background: #081f1c; color: #fff4d6; font: 15px "PingFang SC", "Microsoft YaHei", sans-serif }
+body { background: var(--bg); color: #fff4d6; font: 15px "PingFang SC", "Microsoft YaHei", sans-serif }
 main {
   height: 100dvh;
   min-height: 320px;
   display: grid;
   grid-template-rows: auto 1fr max(42px, 8dvh) auto;
-  background: linear-gradient(115deg, #081e1d, #153530, #081e1d);
+  background: linear-gradient(115deg, var(--bg), var(--page), var(--bg));
   user-select: none;
 }
 header, nav, footer, .rack, .group { display: flex; align-items: center; justify-content: center; gap: 6px }
-header { padding: 1dvh 3vw; gap: 16px; color: #d0dcd0 }
-header strong { font: bold clamp(21px, 4vh, 36px) serif; color: #ffe0a2; letter-spacing: .16em }
+header { padding: 1dvh 3vw; gap: 16px; color: #ddd8cc }
+header strong { font: bold clamp(21px, 4vh, 36px) "LXGW WenKai Queyou", serif; color: var(--accent); letter-spacing: .16em }
 header span { margin-right: auto }
 button {
   cursor: pointer;
   font: inherit;
   color: inherit;
   padding: .45em 1em;
-  border: 1px solid #e9c78970;
-  background: #102b28;
+  border: 1px solid color-mix(in srgb, var(--trim) 50%, transparent);
+  background: var(--panel-2);
   border-radius: 8px;
   touch-action: manipulation;
 }
-.gold { color: #402708; background: linear-gradient(#ffedb6, #ddab57); font-weight: bold }
+.gold { color: #402708; background: linear-gradient(var(--metal-1), var(--metal-2)); font-weight: bold }
 button:enabled:hover { filter: brightness(1.12) }
 button:disabled { cursor: default }
 .felt {
   position: relative;
   margin: 0 1.4vw;
-  border: clamp(4px, 1.1vh, 14px) solid #593a29;
+  border: clamp(4px, 1.1vh, 14px) solid var(--rim);
   border-radius: 4vmin;
-  box-shadow: inset 0 0 0 2px #b09057, inset 0 0 9vmin #001d18bb, 0 4px 8px #0006;
+  box-shadow: inset 0 0 0 2px var(--trim), inset 0 0 9vmin #000b, 0 4px 8px #0006;
   background: repeating-linear-gradient(45deg, #ffffff03 0 1px, transparent 1px 4px),
-              radial-gradient(ellipse, #20816a, #0c5447 70%, #06392f);
+              radial-gradient(ellipse, var(--felt-1), var(--felt-2) 70%, var(--felt-3));
   container-type: size;
 }
 .seat, .center { position: absolute; display: flex; align-items: center; justify-content: center }
@@ -40,10 +83,16 @@ button:disabled { cursor: default }
   left: 50%; top: 50%; transform: translate(-50%, -50%);
   max-width: 30%; padding: .9em 1.4em; text-align: center;
   font-size: clamp(12px, 3cqh, 19px);
-  background: #062e28db;
-  border: 3px double #c59e62;
+  background: color-mix(in srgb, var(--panel-2) 86%, transparent);
+  border: 3px double var(--trim);
   border-radius: 2cqh;
   box-shadow: 0 4px 14px #08241b88;
+}
+/* 2D 吉祥话：淡色大字垫在中间状态框和各家牌后面，不挡点击。 */
+.blessing {
+  position: absolute; left: 50%; top: 50%; translate: -50% -50%; margin: 0; pointer-events: none;
+  font: 16cqh/1.05 "LXGW WenKai Queyou", "Kaiti SC", STKaiti, KaiTi, serif;
+  color: var(--accent); opacity: .14; text-align: center; white-space: nowrap;
 }
 .seat { gap: 1cqh; flex-direction: column }
 .s2, .s0 { width: 32%; height: 33%; left: 34% }
@@ -52,17 +101,17 @@ button:disabled { cursor: default }
 .s1, .s3 { top: 7%; width: 31%; height: 86% }
 .s1 { right: 2%; padding-right: 5% }
 .s3 { left: 2%; padding-left: 5% }
-.badge { position: relative; background: #062f2baf; border: 1px solid #b2d9ba66; border-radius: 2em; padding: .2em .8em; font-size: clamp(12px, 2.6cqh, 17px) }
-.badge b { position: relative; color: #f9cd79 }
-.badge .bot-level { color: #f9cd79; font-size: .9em }
+.badge { position: relative; background: color-mix(in srgb, var(--panel-2) 70%, transparent); border: 1px solid #ffffff40; border-radius: 2em; padding: .2em .8em; font-size: clamp(12px, 2.6cqh, 17px) }
+.badge b { position: relative; color: var(--accent) }
+.badge .bot-level { color: var(--accent); font-size: .9em }
 .dealer {
   display: inline-block; margin-left: .3em; padding: 0 .25em; border-radius: .3em;
-  font: bold .75em/1.35 sans-serif; font-style: normal; color: #4a1608; background: #f9cd79;
+  font: bold .75em/1.35 sans-serif; font-style: normal; color: #4a1608; background: var(--metal-2);
 }
 /* 吃碰杠弹字：贴在名牌朝牌桌中间的一侧，只动画 transform/opacity，不接收点击。 */
 .call-pop {
   position: absolute; z-index: 1; pointer-events: none; white-space: nowrap;
-  font: 900 2.4em/1 "Noto Serif SC", "Songti SC", serif; color: #ffd35c;
+  font: 900 2.4em/1 "LXGW WenKai Queyou", "Noto Serif SC", "Songti SC", serif; color: #ffd35c;
   -webkit-text-stroke: .06em #3b1500; paint-order: stroke fill;
   text-shadow: 0 .04em 0 #3b1500, 0 0 .3em #000b;
   translate: -50% -50%; animation: call-pop 1.5s ease-out both;
@@ -87,7 +136,7 @@ button:disabled { cursor: default }
   animation: claim-lost 2.5s ease-out both;
 }
 @keyframes claim-lost { 0% { opacity: 0 } 8%, 85% { opacity: 1 } 100% { opacity: 0 } }
-.active { background: #785124; border-color: #ffdf89; box-shadow: 0 0 15px #ffc65b55 }
+.active { background: color-mix(in srgb, var(--metal-2) 45%, var(--panel-2)); border-color: var(--metal-1); box-shadow: 0 0 15px #ffc65b55 }
 .rack, .group { gap: 1px }
 .rack { --w: min(2.9cqh, 1.65cqw) }
 .s1 .rack, .s3 .rack { position: absolute; top: 50%; --w: min(4.3cqh, 2.7cqw) }
@@ -97,10 +146,13 @@ button:disabled { cursor: default }
 .rack i, .face {
   display: block; width: var(--w); aspect-ratio: 64 / 86;
   border-radius: 10%;
-  background: linear-gradient(135deg, #fffff8, #f8edd1);
-  box-shadow: 0 2px #b7a88c, 0 3px 4px #0005;
+  background: linear-gradient(135deg, var(--face-1), var(--face-2));
+  box-shadow: 0 2px var(--side), 0 3px 4px #0005;
 }
-.rack i { background: linear-gradient(145deg, #257e73, #12423d); border: 1px solid #c9b780; box-shadow: 0 2px #e3d5b1 }
+.rack i {
+  background: var(--back-grain), linear-gradient(145deg, var(--back-1), var(--back-2));
+  border: 1px solid var(--back-line); box-shadow: 0 2px var(--face-2);
+}
 .face svg { display: block; width: 100% }
 .river {
   --w: min(4.5cqh, 3.2cqw);
@@ -118,28 +170,65 @@ button:disabled { cursor: default }
 nav { color: #d3e5d6; overflow-x: auto; justify-content: safe center; white-space: nowrap }
 footer { padding: 1vh 0 3vh; gap: 2px; --w: min(6.35vw, 9.5dvh, 86px) }
 footer button { background: none; padding: 0; border: none; transition: transform .14s }
-footer .face { box-shadow: 0 .55vh #cbba97, 0 1vh #136a5f, 0 1.4vh 1vh #0009 }
+footer .face { box-shadow: 0 .55vh var(--side), 0 1vh var(--back-2), 0 1.4vh 1vh #0009 }
 footer [aria-pressed=true] { transform: translateY(-1.8vh); outline: 3px solid #f2c771 }
 .draw { margin-left: 1vw }
-.overlay { position: fixed; inset: 0; display: grid; place-items: center; background: #041411bb; overflow: auto }
-article { background: #133a32; border: 1px solid #bc9559; border-radius: 20px; padding: 2vh 3vw; text-align: center }
-article b { color: #f3ce85; margin-left: 2em }
+.overlay { position: fixed; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 73%, transparent); overflow: auto }
+article { background: var(--panel); border: 1px solid var(--trim); border-radius: 20px; padding: 2vh 3vw; text-align: center }
+article b { color: var(--accent); margin-left: 2em }
 article button { margin: 4px }
-.history { background: #10362f; color: #fff4d6; width: min(720px, 96vw); max-height: 94dvh; border: 1px solid #bc9559; border-radius: 16px; text-align: center }
-.history::backdrop { background: #041411cc }
+.history { background: var(--panel); color: #fff4d6; width: min(720px, 96vw); max-height: 94dvh; border: 1px solid var(--trim); border-radius: 16px; text-align: center }
+.history::backdrop, .look::backdrop { background: color-mix(in srgb, var(--bg) 80%, transparent) }
 .history .game-row { display: block; width: 100%; margin: 6px 0 }
-.history .advice { color: #ffdf93 }
+.history .advice { color: var(--accent) }
 .review-hand { display: flex; gap: 1px; justify-content: center; margin-top: 1em; --w: min(5.4vw, 44px) }
 .public-tiles { text-align: left; border-top: 1px solid #779e8677; padding: .5em; line-height: 1.6 }
+/* 外观弹窗：原生单选按钮叠在色块上，选中项打勾并加金框，不只靠颜色区分。 */
+.look {
+  background: var(--panel); color: #fff4d6; border: 1px solid var(--trim); border-radius: 16px;
+  width: min(460px, 94vw); max-height: 94dvh; padding: .8em 1.2em; text-align: center;
+}
+.look h2 { margin: .1em 0 .4em; font-family: "LXGW WenKai Queyou", serif }
+.look fieldset {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: .5em;
+  margin: 0 0 .7em; border: 1px solid #ffffff30; border-radius: 10px;
+}
+.look legend { padding: 0 .4em; color: var(--accent) }
+.look label {
+  position: relative; display: grid; justify-items: center; gap: .3em; min-width: 5.5em;
+  padding: .4em .4em .3em; border: 2px solid transparent; border-radius: 10px; cursor: pointer;
+}
+.look input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer }
+.look label:has(:checked) { border-color: #e5b560; background: #ffffff14 }
+.look label:has(:focus-visible) { outline: 2px solid #fff; outline-offset: 2px }
+.look label:has(:checked)::after {
+  content: "✓"; position: absolute; top: -.45em; right: -.45em; width: 1.4em; height: 1.4em;
+  display: grid; place-items: center; border-radius: 50%; font-weight: bold; color: #402708; background: #e5b560;
+}
+.look .swatch {
+  width: 4.4em; height: 2.8em; border-radius: 8px; border: 3px solid var(--rim);
+  background: radial-gradient(ellipse, var(--felt-1), var(--felt-2) 70%, var(--felt-3));
+  box-shadow: inset 0 0 0 2px var(--trim);
+}
+.look .tiles { display: flex; gap: 3px; height: 2.8em; align-items: center }
+.look .tiles i {
+  height: 2.5em; aspect-ratio: 64 / 86; border-radius: 10%; border: 1px solid var(--back-line);
+  background: var(--back-grain), linear-gradient(145deg, var(--back-1), var(--back-2));
+}
+.look .tiles i:first-child {
+  border: 0; background: linear-gradient(135deg, var(--face-1), var(--face-2));
+  box-shadow: 0 2px var(--side), 0 4px var(--back-2);
+}
+.look [role=alert] { color: var(--accent) }
 .profiles { display: grid; grid-template-columns: auto 1fr 1fr; align-items: center; gap: .6em 1em }
 .profile { display: contents }
-.lobby input, .lobby select { background: #092823; color: #fff4d6; border: 1px solid #b09057; font: inherit; border-radius: 6px; padding: .45em; max-width: 100%; user-select: text }
+.lobby input, .lobby select { background: var(--panel-2); color: #fff4d6; border: 1px solid var(--trim); font: inherit; border-radius: 6px; padding: .45em; max-width: 100%; user-select: text }
 .place { display: flex; align-items: center; gap: .6em; margin: .6em 0; flex-wrap: wrap }
 .place span { margin-right: auto }
 .lobby button:disabled { opacity: .55 }
 .notice { position: fixed; top: 1em; left: 50%; transform: translateX(-50%); color: #ffcc95; z-index: 2 }
-.profiles > span, article [role=alert] { color: #f3ce85 }
-.profile select { padding: .5em; font: inherit; color: #fff4d6; background: #092823; border: 1px solid #b09057; border-radius: 6px }
+.profiles > span, article [role=alert] { color: var(--accent) }
+.profile select { padding: .5em; font: inherit; color: #fff4d6; background: var(--panel-2); border: 1px solid var(--trim); border-radius: 6px }
 .overlay article { max-width: 95vw; max-height: 96dvh; overflow-y: auto }
 @media (max-height: 420px) {
   article h2, article p { margin: .5em 0 }
