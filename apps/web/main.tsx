@@ -308,7 +308,9 @@ function Table({ round, replay, names, voices, move, restart, single, lan }: Boa
               seats.map(j => <i key={j}/>)}
           </div>)}
         </div>
-        <River river={round.rivers[s]}/>
+        {/* 响应窗口中的牌已公开，与 3D 牌桌一样画进出牌者的牌河（状态栏不再总是显示它）。 */}
+        <River river={phase.kind === "响应" && phase.source === "出牌" && phase.seat === s ?
+          [...round.rivers[s], phase.tile] : round.rivers[s]}/>
       </div>)}
     </section>
     <nav inert={paused}>

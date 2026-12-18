@@ -37,6 +37,17 @@ test("吃成功、其他人选过、被胡（一局结束）时不提示", () =>
     { kind: "碰" }, [[2, { kind: "胡" }]]), undefined);
 });
 
+test("局域网跳过中间状态时仍按副露找出抢牌者", () => {
+  // 2 号座位碰后又打出一张、3 号座位已摸牌：只比较副露，不依赖 phase.seat。
+  assert.deepEqual(claim([["五万"], ["三万", "四万", "九条"], ["五万", "五万", "东", "南"], []],
+    { kind: "吃", tile: "三万" }, [[2, { kind: "碰" }], [2, { kind: "出牌", tile: "东" }]]), { seat: 2, kind: "碰" });
+});
+
+test("明杠被胡（一局结束）时不提示", () => {
+  assert.equal(claim([["五万"], ["五万", "五万", "五万", "东"], [...waiting], []],
+    { kind: "明杠" }, [[2, { kind: "胡" }]]), undefined);
+});
+
 test("窗口不是响应阶段时不适用", () => {
   const r = startRound(() => .5);
   const view = tableView(r, 1);
