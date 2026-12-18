@@ -24,6 +24,12 @@ const liftOf = (button, before) => {
   const hit = document.elementFromPoint((p.left + p.right) / 2, (p.top + p.bottom) / 2)?.closest("footer button");
   return { lift: rotated ? p.left - before.left : before.top - p.top, hit: hit === button };
 };
+// 原生弹窗在顶层渲染，单独旋转：返回 [rotate, 整个落在视口内, 居中]。
+const placed = dialog => {
+  const r = dialog.getBoundingClientRect();
+  return [getComputedStyle(dialog).rotate, r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+    Math.abs(r.left + r.right - innerWidth) < 2 && Math.abs(r.top + r.bottom - innerHeight) < 2];
+};
 // 3D 牌桌的手牌画在画布上（DOM 按钮透明）。截取按钮屏幕外框的中间部分，平均亮度应是浅色牌面，
 // 而不是深色背景，说明画布上的牌和按钮对齐（旋转时靠 scene.ts 的逆矩阵换算）。
 const brightness = async (page, box) => {
@@ -159,8 +165,16 @@ try {
     assert.ok(lift.lift > 2 && lift.hit, `选中的牌应向上抬起且可点中：${JSON.stringify(lift)}`);
     // 画布在 requestAnimationFrame 中重绘，而 rAF 受 page.clock 控制。此时轮到你出牌，电脑不会行动。
     await page.clock.runFor(100);
-    const light = await brightness(page, await hand.last().boundingBox());
-    assert.ok(light > 115, `画布上选中的牌应与按钮对齐（平均亮度 ${light.toFixed(0)}）`);
+    const box = await hand.last().boundingBox();
+    const light = await brightness(page, box);
+    // 对照：沿布局上方移开两张牌高的同尺寸区域（旋转后是屏幕右方），那里没有手牌，只有场景。
+    // 换算错时牌会画到画布外，两处都只剩场景，亮度差就消失。
+    const away = box.width > box.height
+      ? { ...box, x: box.x + 2 * box.width } : { ...box, y: box.y - 2 * box.height };
+    const scenery = await brightness(page, away);
+    console.log(`${width}×${height} 选中牌亮度 ${light.toFixed(0)}，对照 ${scenery.toFixed(0)}`);
+    assert.ok(light > 115 && light - scenery > 30,
+      `画布上选中的牌应与按钮对齐（亮度 ${light.toFixed(0)}，对照 ${scenery.toFixed(0)}）`);
     await press(settings);
     assert.deepEqual(await page.locator(".profiles select").evaluateAll(items => items.map(item => item.value)),
       ["大师", "速攻", "困难", "防守", "普通", "均衡"]);
@@ -271,11 +285,7 @@ try {
     const rotated = touch && height > width;
     assert.deepEqual(await page.evaluate(shellOf), { rotated, exact: true });
     // 弹窗在顶层渲染，单独旋转，居中且整个落在视口内。
-    assert.deepEqual(await look.evaluate(dialog => {
-      const r = dialog.getBoundingClientRect();
-      return [getComputedStyle(dialog).rotate, r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
-        Math.abs(r.left + r.right - innerWidth) < 2 && Math.abs(r.top + r.bottom - innerHeight) < 2];
-    }), [rotated ? "90deg" : "none", true, true]);
+    assert.deepEqual(await look.evaluate(placed), [rotated ? "90deg" : "none", true, true]);
     assert.ok(await page.evaluate(fits), "外观弹窗不应产生滚动溢出");
     // 存储失败时提示，但本次打开仍然生效。
     await page.evaluate(() => {
@@ -293,8 +303,21 @@ try {
     await look.waitFor({ state: "detached" });
     assert.match(await page.locator(".felt").evaluate(e => getComputedStyle(e).backgroundImage), /rgb\(124, 76, 150\)/);
     assert.match(await page.locator(".rack i").first().evaluate(e => getComputedStyle(e).backgroundImage), /rgb\(58, 58, 62\)/);
-    // 同一局内吉祥话不变。
+    // 战绩弹窗同样单独旋转、居中，不产生滚动溢出。
+    await page.getByRole("button", { name: /对手设置/ }).click();
+    await page.getByText("战绩与复盘").click();
+    const history = page.getByRole("dialog", { name: "战绩与复盘" });
+    assert.deepEqual(await history.evaluate(placed), [rotated ? "90deg" : "none", true, true]);
+    assert.ok(await page.evaluate(fits), "战绩弹窗不应产生滚动溢出");
+    await history.getByRole("button", { name: "关闭" }).click();
+    await page.getByText("继续游戏").click();
+    // 二维牌桌的牌就是按钮：选中后向布局上方抬起（旋转时是屏幕右方），点中心仍命中这张牌。
+    const before = await hand.last().evaluate(button => button.getBoundingClientRect().toJSON());
     await hand.last().click();
+    await hand.last().evaluate(button => button.getAnimations().forEach(animation => animation.finish()));
+    const lift = await hand.last().evaluate(liftOf, before);
+    assert.ok(lift.lift > 2 && lift.hit, `选中的牌应向上抬起且可点中：${JSON.stringify(lift)}`);
+    // 同一局内吉祥话不变。
     await hand.last().click();
     assert.equal(await hand.count(), 13);
     await page.clock.runFor(4000);
