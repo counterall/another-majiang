@@ -32,7 +32,7 @@ export function Lan({ owner, Board }: Props) {
   const [network, choose] = useState(0);
   // 吉祥话：Board 在暂停、断线时会重新挂载，replay 也只在一局结束后才有，所以放在这里，
   // 只在牌局从无或「结束」变为进行中时换一句；断线期间（room 为空）不算，重连后不变。
-  const [blessing, setBlessing] = useState({ playing: false, text: pickBlessing() });
+  const [blessing, setBlessing] = useState(() => ({ playing: false, text: pickBlessing() }));
   const playing = room ? !!room.table && room.table.phase.kind !== "结束" : blessing.playing;
   if (playing !== blessing.playing) {
     setBlessing({ playing, text: playing ? pickBlessing() : blessing.text });

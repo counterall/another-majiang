@@ -91,7 +91,7 @@ button:disabled { cursor: default }
 /* 2D 吉祥话：淡色大字垫在中间状态框和各家牌后面，不挡点击。 */
 .blessing {
   position: absolute; left: 50%; top: 50%; translate: -50% -50%; margin: 0; pointer-events: none;
-  font: 16cqh/1.05 "LXGW WenKai Queyou", "Kaiti SC", STKaiti, KaiTi, serif; letter-spacing: .04em;
+  font: 16cqh/1.05 "LXGW WenKai Queyou", "Kaiti SC", STKaiti, KaiTi, serif;
   color: var(--accent); opacity: .14; text-align: center; white-space: nowrap;
 }
 .seat { gap: 1cqh; flex-direction: column }
