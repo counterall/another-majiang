@@ -1,8 +1,108 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright";
+import { io as connect } from "socket.io-client";
 import { serve } from "../apps/server/lan.ts";
+import { startRound } from "../packages/engine/round.ts";
+import { defaults } from "../packages/lan/protocol.ts";
+
+// 用预先写好的 table.json 开服，直接以 Socket.IO 校验服务器对命令的处理。
+async function table(round, dealer) {
+  const directory = mkdtempSync("dist-lan-test-");
+  writeFileSync(`${directory}/table.json`, JSON.stringify({
+    players: [{ key: "a".repeat(48), name: "房主" }, { key: "b".repeat(48), name: "老周" }, null, null],
+    profiles: defaults, revision: 7, dealer, round, records: [0, 1, 2, 3].map(i => ({ id: `${i}`, steps: [] })),
+  }));
+  const server = serve(0, directory, "127.0.0.1");
+  await once(server.http, "listening");
+  const origin = `http://127.0.0.1:${server.http.address().port}`;
+  const client = (key, owner) => {
+    const socket = connect(origin, { transports: ["websocket"], auth: { key, owner }, extraHeaders: { origin }, forceNew: true });
+    socket.notices = [];
+    socket.on("state", state => socket.state = state);
+    socket.on("notice", message => socket.notices.push(message));
+    return socket;
+  };
+  return { directory, client, close: async () => { await server.io.close(); rmSync(directory, { recursive: true }); } };
+}
+async function until(check, message) {
+  for (let i = 0; i < 250; i++) {
+    if (check()) return;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  assert.fail(message);
+}
+// 事件按发送顺序处理：以必定报错的 configure 收尾，可确认之前的命令没有发出提示。
+async function notices(socket, emit, expected) {
+  socket.notices = [];
+  emit();
+  socket.emit("configure", 0, { level: "普通", style: "均衡" });
+  await until(() => socket.notices.at(-1) === "无法修改电脑设置。", "未收到收尾提示");
+  assert.deepEqual(socket.notices, [...expected, "无法修改电脑设置。"]);
+}
+
+async function protocol() {
+  // 3 号座位打出五万：房主（下家）可吃，客人「老周」（与 2 号座位电脑同名）可碰，电脑无可选操作。
+  const round = startRound(() => .5, 2);
+  round.hands = [["三万", "四万", "九条"], ["五万", "五万", "东"], ["一筒"], ["二筒"]];
+  round.phase = { kind: "响应", seat: 3, tile: "五万", source: "出牌", replies: {} };
+  const t = await table(round, 2);
+  try {
+    const host = t.client("a".repeat(48), true);
+    const guest = t.client("b".repeat(48), false);
+    await until(() => host.state?.table && guest.state?.table && !host.state.missing.length, "未进入对局");
+    assert.deepEqual(host.state.names.slice(1, 3), ["老周", "老周"]);
+    const revision = guest.state.revision;
+    const index = (socket, kind) => socket.state.table.actions.findIndex(a => a.kind === kind);
+    // 同一窗口内重复应答静默忽略。
+    const pong = index(guest, "碰");
+    await notices(guest, () => { guest.emit("move", revision, pong); guest.emit("move", revision, pong); }, []);
+    assert.equal(guest.state.table.phase.kind, "响应");
+    assert.deepEqual(guest.state.table.actions, []);
+    // 对局中客人不能放弃或离开；房主不能移除在线客人、电脑或自己的座位。
+    await notices(guest, () => { guest.emit("abandon"); guest.emit("release", 1); },
+      ["当前不能放弃本局。", "不能移除此座位。"]);
+    await notices(host, () => { host.emit("release", 1); host.emit("release", 2); host.emit("release", 0); },
+      ["不能移除此座位。", "不能移除此座位。", "不能移除此座位。"]);
+    // 房主选过，窗口关闭（碰成立）：再用旧版本号出牌静默忽略，其他校验失败照常报错。
+    await notices(host, () => host.emit("move", revision, index(host, "过")), []);
+    await until(() => guest.state.table.phase.kind === "出牌" && guest.state.revision === revision + 1, "碰未成立");
+    await notices(host, () => host.emit("move", revision, 0), []);
+    await notices(host, () => { host.emit("move", revision + 5, 0); host.emit("move", revision + 1, 0); },
+      ["对局暂停或操作已过期。", "当前不能执行此操作。"]);
+    // 客人掉线：按座位编号报告，而不是同名的 2 号电脑。
+    guest.disconnect();
+    await until(() => host.state.missing.length, "未报告掉线");
+    assert.deepEqual(host.state.missing, [1]);
+    // 改由电脑接替：恢复电脑默认名，对局继续。
+    host.emit("release", 1);
+    await until(() => !host.state.humans[1], "未改由电脑接替");
+    assert.deepEqual(host.state.missing, []);
+    assert.equal(host.state.names[1], "小林");
+    assert.ok(host.state.table);
+    // 放弃本局：回到房间，庄家不变；之后无局可放弃。
+    host.emit("abandon");
+    await until(() => !host.state.playing, "未放弃本局");
+    assert.equal(host.state.table, undefined);
+    assert.equal(JSON.parse(readFileSync(`${t.directory}/table.json`, "utf8")).dealer, 2);
+    await notices(host, () => host.emit("abandon"), ["当前不能放弃本局。"]);
+    host.disconnect();
+  } finally {
+    await t.close();
+  }
+  // 已结束的一局不能放弃（应返回房间）。
+  const ended = await table({ ...startRound(() => .5), phase: { kind: "结束", result: "流局" } }, 0);
+  try {
+    const host = ended.client("a".repeat(48), true);
+    await until(() => host.state?.table, "未进入对局");
+    await notices(host, () => host.emit("abandon"), ["当前不能放弃本局。"]);
+    assert.equal(host.state.table.phase.kind, "结束");
+    host.disconnect();
+  } finally {
+    await ended.close();
+  }
+}
 
 const directory = mkdtempSync("dist-lan-test-");
 const browser = await chromium.launch();
@@ -49,7 +149,8 @@ try {
       if (await page.locator("article h2").isVisible()) return;
       const button = page.locator("nav button").first();
       if (await button.isVisible()) {
-        await button.click();
+        // 连点：第二次点击若已过期应被静默忽略，不出现错误提示。
+        await button.dblclick();
         await page.waitForFunction(() => !document.querySelector("nav button"));
       } else {
         await page.locator("footer button").last().click();
@@ -60,6 +161,7 @@ try {
     assert.fail("对局未结束");
   }
   await Promise.all([play(host), play(guest)]);
+  for (const page of [host, guest]) assert.equal(await page.locator(".notice").count(), 0, "连点不应提示错误");
   const settlement = page => page.locator("article h2, article p:has(b)").allTextContents();
   const [hostResult, guestResult] = await Promise.all([settlement(host), settlement(guest)]);
   assert.equal(hostResult.length, 5);
@@ -85,8 +187,34 @@ try {
   await host.locator(`.s${dealer} .dealer`).waitFor();
   await guest.locator(`.s${(dealer + 3) % 4} .dealer`).waitFor();
   assert.equal((await hand()).length, dealer === 1 ? 14 : 13);
+
+  // 客人掉线，房主放弃本局：回到房间，庄家不变。
+  await guest.goto("about:blank");
+  await host.getByText("对局暂停").waitFor();
+  await host.getByText("等待 来客 重新连接").waitFor();
+  await host.getByRole("button", { name: "放弃本局" }).click();
+  await host.getByText("开始对局").waitFor();
+  assert.match(await host.locator(".place").nth(1).textContent(), /来客.*离线/);
+  await guest.goto(base + "?join");
+  await guest.getByText("等待房主开局").waitFor();
+  await host.getByText("开始对局").click();
+  await guest.getByText("局域网 · 你是南家").waitFor();
+  await host.locator(`.s${dealer} .dealer`).waitFor();
+
+  // 客人掉线不再回来，房主改由电脑接替：显示电脑默认名，对局继续到结束。
+  await guest.goto("about:blank");
+  await host.getByText("对局暂停").waitFor();
+  await host.getByRole("button", { name: "改由电脑接替" }).click();
+  await host.locator(".s1 .badge").getByText("小林").waitFor();
+  assert.equal(await host.locator(".s1 .badge .bot-level").textContent(), "·普通");
+  await guest.goto(base + "?join");
+  await guest.getByText(/牌局进行中/).waitFor();
+  await play(host);
+  await host.getByText("返回房间").waitFor();
+  assert.equal(await host.locator(".notice").count(), 0);
   assert.deepEqual(errors, []);
-  console.log("房主审批、断线重连、混合牌局与结算一致");
+  await protocol();
+  console.log("房主审批、断线重连、混合牌局与结算一致；放弃本局、电脑接替与协议校验通过");
 } finally {
   await browser.close();
   await io.close();

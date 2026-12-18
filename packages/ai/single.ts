@@ -5,11 +5,11 @@ import { decide } from "./bot.ts";
 import type { Profiles } from "./profile.ts";
 
 export function thinkingDelay(phase: Round["phase"]) {
-  if (phase.kind === "结束") return 0;
+  // 响应立即应答：有人能抢与没人能抢时节奏一致，不泄露他家手牌。
+  if (phase.kind === "结束" || phase.kind === "响应") return 0;
   // Keep pacing independent of the shuffle and of private hand strength.
   const [a, b] = crypto.getRandomValues(new Uint16Array(2));
   const jitter = (a + b) / 131070;
-  if (phase.kind === "响应") return Math.round(350 + 350 * jitter);
   if (phase.source === "吃碰") return Math.round(900 + 500 * jitter);
   return Math.round(1200 + 1000 * jitter);
 }

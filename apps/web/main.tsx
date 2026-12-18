@@ -6,6 +6,7 @@ import { nextDealer, play, sequence, startRound, type Action } from "../../packa
 import type { Seat } from "../../packages/engine/score.ts";
 import { botView } from "../../packages/engine/view.ts";
 import { seats, winds, tableView, type TableView } from "../../packages/engine/table.ts";
+import { claimLost } from "../../packages/engine/calls.ts";
 import { bots as opponents, defaults, shuffleVoices, type Opponents, type Snapshot } from "../../packages/lan/protocol.ts";
 import { useVoice } from "./voice.ts";
 import { useCallPop } from "./callPop.ts";
@@ -133,7 +134,7 @@ function Single() {
         // 一局结束后按胡牌结果换庄；中途重新开局保持当前庄家。
         setRound(deal(phase.kind === "结束" ? nextDealer(round) : round.dealer));
       }}
-      single={{ paused, pause, profiles, configure, warning, offline, turn }}/>
+      single={{ paused, pause, profiles, configure, warning, offline }}/>
   </>;
 }
 
@@ -148,7 +149,6 @@ type BoardProps = {
   single?: {
     paused: boolean; pause: (value: boolean) => void;
     profiles: Opponents; warning: string; offline: string;
-    turn: ReturnType<typeof nextSeat>;
     configure: (s: typeof opponents[number], p: Profile) => void;
   };
 };
@@ -180,7 +180,8 @@ function Table({ round, replay, names, voices, move, restart, single, lan }: Boa
       });
     return () => { active = false; };
   }, [phase.kind, replay, names, round, single]);
-  const turn = single ? single.turn : phase.kind === "出牌" ? phase.seat : actions.length ? me : undefined;
+  // 响应阶段只在自己有可选操作时高亮自己，不亮起能抢牌的电脑，以免泄露他家手牌。
+  const turn = phase.kind === "出牌" ? phase.seat : actions.length ? me : undefined;
   const canDiscard = turn === me && phase.kind === "出牌";
   const hand = [...round.hand];
   const draw = canDiscard && phase.source !== "吃碰" ? hand.pop() : undefined;
@@ -219,7 +220,17 @@ function Table({ round, replay, names, voices, move, restart, single, lan }: Boa
     return () => observer.disconnect();
   });
 
+  // 咔哒声只跟随公开动作：出牌（响应窗口中的牌与进入牌河的牌算同一张）、吃碰杠、一局结束。
+  // 不含 phase.kind/seat，否则窗口关闭时多响一次，会暴露有人能抢牌。
+  const discarded = (s: Seat) => round.rivers[s].length +
+    (phase.kind === "响应" && phase.source === "出牌" && phase.seat === s ? 1 : 0);
+  const clicks = [...seats.map(discarded), ...round.melds.map(groups =>
+    groups.reduce((n, group) => n + (group?.length ?? 4), 0)), phase.kind === "结束"].join();
+  // 只在签名变化时响：重新挂载（局域网重连、掉线暂停后恢复）、开启音效或首次创建音频时不响。
+  const lastClicks = useRef(clicks);
   useEffect(() => {
+    if (lastClicks.current === clicks) return;
+    lastClicks.current = clicks;
     if (!ctx || !sound) return;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -232,13 +243,41 @@ function Table({ round, replay, names, voices, move, restart, single, lan }: Boa
     osc.connect(gain).connect(ctx.destination);
     osc.start();
     osc.stop(time + .09);
-  }, [round, sound, ctx]);
+  }, [clicks, sound, ctx]);
+
+  // 自己提交的吃、碰、明杠：窗口关闭后检查是否被更高优先级抢走。
+  const claim = useRef<{ window: TableView; kind: Action["kind"] }>(undefined);
+  const [lost, setLost] = useState<{ text: string; id: number }>();
+  useEffect(() => {
+    const pending = claim.current;
+    if (!pending) return;
+    // 牌墙变多说明已是新的一局。
+    if (round.remaining > pending.window.remaining) claim.current = undefined;
+    if (!claim.current || round.phase.kind === "响应") return;
+    claim.current = undefined;
+    const by = claimLost(pending.window, round);
+    if (!by) return;
+    const text = `${names[by.seat]}${by.kind === "明杠" ? "明杠" : `${by.kind}牌`}优先，你的${pending.kind}未成立`;
+    setLost(current => ({ text, id: (current?.id ?? 0) + 1 }));
+  }, [round, names]);
+  useEffect(() => {
+    if (!lost) return;
+    const timer = setTimeout(() => setLost(current => current === lost ? undefined : current), 2500);
+    return () => clearTimeout(timer);
+  }, [lost]);
 
   function submit(action: Action) {
+    if (phase.kind === "响应" && (action.kind === "吃" || action.kind === "碰" || action.kind === "明杠")) {
+      claim.current = { window: round, kind: action.kind };
+    }
     move(action);
     select(undefined);
   }
+  // 自己没有可选操作时，响应阶段与没人能抢时显示一致：出牌后轮到下家，补杠后仍是补杠者。
+  const shown = phase.kind === "响应" && !actions.length ?
+    phase.source === "补杠" ? phase.seat : seats[(phase.seat + 1) % 4] : undefined;
   const status = phase.kind === "结束" ? phase.result :
+    shown !== undefined ? shown === me ? "轮到你出牌" : `${names[shown]}思考中…` :
     phase.kind === "响应" ? `${names[phase.seat]}${phase.source} · ${phase.tile}` :
     canDiscard ? "轮到你出牌" : `${names[phase.seat]}思考中…`;
   return <main className={immersive ? "immersive" : ""}>
@@ -256,6 +295,7 @@ function Table({ round, replay, names, voices, move, restart, single, lan }: Boa
     </header>
     <section className="felt">
       {!immersive && <div className="center"><span aria-live="polite">{status}</span></div>}
+      {lost && <p key={lost.id} className="claim-lost" role="status">{lost.text}</p>}
       {seats.map(s => <div key={s} className={`seat s${(s - me + 4) % 4}`}>
         <div className={turn === s ? "badge active" : "badge"}>
           <b>{winds[s]}{s === dealer && <i className="dealer" title="庄家">庄</i>}</b> <span>{s === me ? "你" : playerName(s)}</span> <em>{score(round.scores[s])}</em>
@@ -268,7 +308,9 @@ function Table({ round, replay, names, voices, move, restart, single, lan }: Boa
               seats.map(j => <i key={j}/>)}
           </div>)}
         </div>
-        <River river={round.rivers[s]}/>
+        {/* 响应窗口中的牌已公开，与 3D 牌桌一样画进出牌者的牌河（状态栏不再总是显示它）。 */}
+        <River river={phase.kind === "响应" && phase.source === "出牌" && phase.seat === s ?
+          [...round.rivers[s], phase.tile] : round.rivers[s]}/>
       </div>)}
     </section>
     <nav inert={paused}>

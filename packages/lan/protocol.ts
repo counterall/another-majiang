@@ -24,7 +24,8 @@ export type Snapshot = {
   me: Seat | null;
   names: string[];
   humans: boolean[];
-  missing: string[];
+  // 掉线的座位编号。
+  missing: Seat[];
   profiles: Opponents;
   waiting: boolean;
   requests: { id: string; name: string }[];
@@ -41,6 +42,8 @@ export interface Commands {
   configure(seat: Seat, profile: Profile): void;
   start(): void;
   lobby(): void;
+  // 房主放弃进行中的一局并回到房间，庄家不变。
+  abandon(): void;
   move(revision: number, index: number): void;
 }
 export interface Updates {

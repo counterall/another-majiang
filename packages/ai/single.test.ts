@@ -1,7 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { legalActions, startRound } from "../engine/round.ts";
-import { advance, nextSeat } from "./single.ts";
+import { advance, nextSeat, thinkingDelay } from "./single.ts";
+
+test("电脑响应立即应答，出牌仍有思考时间", () => {
+  for (const source of ["出牌", "补杠"] as const) {
+    assert.equal(thinkingDelay({ kind: "响应", seat: 1, tile: "三万", source, replies: {} }), 0);
+  }
+  assert.equal(thinkingDelay({ kind: "结束", result: "流局" }), 0);
+  for (const source of ["摸牌", "杠后", "吃碰"] as const) {
+    const delay = thinkingDelay({ kind: "出牌", seat: 1, source });
+    assert.ok(delay >= 900 && delay < 4000, `${source} ${delay}`);
+  }
+});
 
 test("单机模式等待真人响应，电脑不能替真人出牌", () => {
   const round = startRound(() => 0.37);

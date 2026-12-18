@@ -49,7 +49,18 @@ export function Lan({ owner, Board }: Props) {
   const notice = message && <button className="notice" onClick={() => notify("")}>{message} ×</button>;
   if (table) {
     if (missing.length && table.phase.kind !== "结束") return <div className="overlay">
-      <article><h2>对局暂停</h2>等待 {missing.join("、")} 重新连接</article>
+      <article>
+        <h2>对局暂停</h2>
+        <p>等待 {missing.map(s => names[s]).join("、")} 重新连接</p>
+        {host && <>
+          {missing.filter(s => s !== 0).map(s => <p key={s}>
+            {winds[s]} · {names[s]}
+            <button onClick={() => socket.emit("release", s)}>改由电脑接替</button>
+          </p>)}
+          <button onClick={() => socket.emit("abandon")}>放弃本局</button>
+        </>}
+        {notice}
+      </article>
     </div>;
     return <>
       <Board names={names} round={table} voices={room.voices} lan={{ profiles, humans: room.humans }} replay={room.replay} restart={host ? () => socket.emit("lobby") : undefined}
@@ -86,7 +97,7 @@ export function Lan({ owner, Board }: Props) {
       {seats.map(s => <div key={s} className="place">
         <span>{winds[s]} · {names[s]} {me === s ? "（你）" : ""}</span>
         {room.humans[s] ? <>
-          {missing.includes(names[s]) ? "离线" : "在线"}
+          {missing.includes(s) ? "离线" : "在线"}
           {s !== 0 && (host || me === s) &&
             <button onClick={() => socket.emit("release", s)}>{host ? "移除" : "离开"}</button>}
         </> : s !== 0 && <>

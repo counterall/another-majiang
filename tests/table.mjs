@@ -24,6 +24,7 @@ try {
       };
       // 记录吃碰杠弹字（由计时器移除，测试中可能来不及读到）。
       window.pops = [];
+      window.lost = [];
       new MutationObserver(records => {
         for (const r of records) for (const node of r.addedNodes) {
           if (node instanceof Element && node.matches(".call-pop")) {
@@ -36,6 +37,12 @@ try {
             window.pops.push({ text: node.textContent, hidden: node.getAttribute("aria-hidden"),
               events: getComputedStyle(node).pointerEvents, fits,
               seat: node.closest(".seat").className.match(/s\d/)[0] });
+          }
+          // 吃碰被抢提示（固定种子不一定出现）：不接收点击，不产生滚动溢出。
+          if (node instanceof Element && node.matches(".claim-lost")) {
+            window.lost.push({ text: node.textContent, events: getComputedStyle(node).pointerEvents,
+              fits: document.documentElement.scrollWidth <= innerWidth &&
+                document.documentElement.scrollHeight <= innerHeight });
           }
         }
       }).observe(document, { childList: true, subtree: true });
@@ -82,6 +89,9 @@ try {
         await press(hand.last());
         await press(hand.last());
       } else if (await page.locator("nav button").first().isVisible()) {
+        // 响应期间只高亮自己，不亮起任何电脑座位，以免泄露谁能抢牌。
+        assert.equal(await page.locator(":is(.s1, .s2, .s3) .badge.active").count(), 0);
+        assert.equal(await page.locator(".s0 .badge.active").count(), 1);
         await press(page.locator("nav button").first());
       }
     }
@@ -104,6 +114,11 @@ try {
       assert.equal(pop.hidden, "true");
       assert.equal(pop.events, "none");
       assert.ok(pop.fits, "弹字不应产生滚动溢出");
+    }
+    for (const lost of await page.evaluate(() => window.lost)) {
+      assert.match(lost.text, /^\S+(吃|碰|明杠)牌?优先，你的(吃|碰|明杠)未成立$/);
+      assert.equal(lost.events, "none");
+      assert.ok(lost.fits, "抢牌提示不应产生滚动溢出");
     }
     // 你胡牌则连庄，否则（包括流局）由下家小林坐庄。
     const result = await page.locator("article h2").textContent();
