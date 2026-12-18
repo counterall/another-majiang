@@ -7,10 +7,11 @@ import type { Action } from "../../packages/engine/round.ts";
 import type { Commands, Snapshot, Updates } from "../../packages/lan/protocol.ts";
 import type { Replay } from "../../packages/engine/replay.ts";
 import { History } from "./Review.tsx";
+import { pickBlessing } from "./look.ts";
 
 type Props = {
   owner: boolean;
-  Board: ComponentType<{ round: TableView; replay?: Replay; names: string[]; voices: number[]; lan: Pick<Snapshot, "profiles" | "humans">; move(a: Action): void; restart?: () => void }>;
+  Board: ComponentType<{ round: TableView; replay?: Replay; blessing: string; names: string[]; voices: number[]; lan: Pick<Snapshot, "profiles" | "humans">; move(a: Action): void; restart?: () => void }>;
 };
 
 function connect(owner: boolean): Socket<Updates, Commands> {
@@ -29,6 +30,13 @@ export function Lan({ owner, Board }: Props) {
   const [message, notify] = useState("");
   const [name, setName] = useState("");
   const [network, choose] = useState(0);
+  // 吉祥话：Board 在暂停、断线时会重新挂载，replay 也只在一局结束后才有，所以放在这里，
+  // 只在牌局从无或「结束」变为进行中时换一句；断线期间（room 为空）不算，重连后不变。
+  const [blessing, setBlessing] = useState({ playing: false, text: pickBlessing() });
+  const playing = room ? !!room.table && room.table.phase.kind !== "结束" : blessing.playing;
+  if (playing !== blessing.playing) {
+    setBlessing({ playing, text: playing ? pickBlessing() : blessing.text });
+  }
   useEffect(() => {
     socket.on("state", setRoom);
     socket.on("notice", notify);
@@ -63,7 +71,7 @@ export function Lan({ owner, Board }: Props) {
       </article>
     </div>;
     return <>
-      <Board names={names} round={table} voices={room.voices} lan={{ profiles, humans: room.humans }} replay={room.replay} restart={host ? () => socket.emit("lobby") : undefined}
+      <Board names={names} round={table} blessing={blessing.text} voices={room.voices} lan={{ profiles, humans: room.humans }} replay={room.replay} restart={host ? () => socket.emit("lobby") : undefined}
         move={action => {
           const index = table.actions.findIndex(a => a.kind === action.kind &&
             (!("tile" in a) || ("tile" in action && a.tile === action.tile)));

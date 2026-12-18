@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { createServer, preview } from "vite";
+import { blessings } from "../apps/web/look.ts";
 
 const offline = process.argv.includes("--offline");
 const network = { host: "127.0.0.1", port: 0 };
 const server = offline ? await preview({ preview: network }) : await createServer({ server: network });
 let browser;
+const fits = () => document.documentElement.scrollWidth <= innerWidth &&
+  document.documentElement.scrollHeight <= innerHeight;
+const lookOf = page => page.locator("html").evaluate(html => [html.dataset.theme, html.dataset.tiles,
+  getComputedStyle(html).getPropertyValue("--felt-1").trim(), document.querySelector("meta[name=theme-color]").content]);
 try {
   if (!offline) await server.listen();
   browser = await chromium.launch();
@@ -59,8 +64,42 @@ try {
     assert.equal(await page.locator(".dealer").count(), 1);
     assert.equal(await page.locator(".s0 .dealer").textContent(), "庄");
     assert.equal(await hand.count(), 14);
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
-      document.documentElement.scrollHeight <= innerHeight));
+    assert.ok(await page.evaluate(fits));
+    // 顶栏按钮不压对家名牌。
+    assert.ok(await page.evaluate(() => {
+      const badge = document.querySelector(".s2 .badge").getBoundingClientRect();
+      return [...document.querySelectorAll("header button")].every(button => {
+        const r = button.getBoundingClientRect();
+        return r.right <= badge.left || badge.right <= r.left || r.bottom <= badge.top || badge.bottom <= r.top;
+      });
+    }), "顶栏按钮不应压住对家名牌");
+    // 外观：选了立即生效，刷新后保留；主题与牌型分别校验，无效项回到默认。
+    assert.deepEqual(await lookOf(page), ["翡翠绿", "象牙翡翠", "#20816a", "#133a32"]);
+    await press(page.getByRole("button", { name: "外观设置" }));
+    const look = page.getByRole("dialog", { name: "外观设置" });
+    await press(look.getByRole("radio", { name: "中国红" }));
+    await press(look.getByRole("radio", { name: "竹背" }));
+    assert.deepEqual(await lookOf(page), ["中国红", "竹背", "#b3323a", "#3d1214"]);
+    assert.ok(await look.getByRole("radio", { name: "中国红" }).isChecked());
+    assert.ok(await page.evaluate(fits), "外观弹窗不应产生滚动溢出");
+    // 方向键在同一组内切换。
+    await look.getByRole("radio", { name: "中国红" }).focus();
+    await page.keyboard.press("ArrowRight");
+    assert.equal((await lookOf(page))[0], "绛紫");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Escape");
+    await look.waitFor({ state: "detached" });
+    await page.reload();
+    await hand.first().waitFor();
+    assert.deepEqual(await lookOf(page), ["中国红", "竹背", "#b3323a", "#3d1214"]);
+    await page.evaluate(() => localStorage.setItem("queyou.look.v1", "{"));
+    await page.reload();
+    await hand.first().waitFor();
+    assert.deepEqual(await lookOf(page), ["翡翠绿", "象牙翡翠", "#20816a", "#133a32"]);
+    await page.evaluate(() => localStorage.setItem("queyou.look.v1", '{"theme":"绛紫","tiles":"金镶玉"}'));
+    await page.reload();
+    await hand.first().waitFor();
+    assert.deepEqual((await lookOf(page)).slice(0, 2), ["绛紫", "象牙翡翠"]);
     const settings = page.getByRole("button", { name: /对手设置/ });
     await press(settings);
     if (offline) {
@@ -70,6 +109,14 @@ try {
     await page.getByLabel("小林难度").selectOption("大师");
     await page.getByLabel("阿晴牌风").selectOption("均衡");
     await page.reload();
+    if (offline) {
+      // 断网刷新后霞鹜文楷子集仍可用。
+      assert.ok(await page.evaluate(async () => {
+        const face = [...document.fonts].find(f => f.family.includes("LXGW WenKai Queyou"));
+        await face.load();
+        return face.status === "loaded" && document.fonts.check('16px "LXGW WenKai Queyou"', "雀友");
+      }), "离线时字体应可用");
+    }
     await press(hand.last());
     await press(settings);
     assert.deepEqual(await page.locator(".profiles select").evaluateAll(items => items.map(item => item.value)),
@@ -149,6 +196,47 @@ try {
     assert.equal(await page.locator(".game-row").count(), 1);
     assert.deepEqual(errors, []);
     console.log(`${width}×${height} ${touch ? "触屏" : "鼠标"}：结算及再开局通过`);
+    await page.close();
+  }
+  // WebGL 不可用时回退到二维牌桌：主题、牌型和吉祥话也要生效。
+  for (const [width, height] of [[1366, 768], [390, 844]]) {
+    const page = await browser.newPage({ viewport: { width, height } });
+    page.setDefaultTimeout(6000);
+    const errors = [];
+    page.on("pageerror", e => errors.push(e.message));
+    await page.addInitScript(() => {
+      const get = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+        return type.startsWith("webgl") ? null : get.call(this, type, ...rest);
+      };
+    });
+    await page.clock.install();
+    await page.goto(server.resolvedUrls.local[0]);
+    const hand = page.locator("footer button");
+    await hand.first().waitFor();
+    assert.equal(await page.locator(".immersive").count(), 0);
+    await page.locator(".center").waitFor();
+    const blessing = page.locator(".blessing");
+    const text = await blessing.textContent();
+    assert.ok(blessings.includes(text), `吉祥话应在列表中：${text}`);
+    assert.equal(await blessing.evaluate(e => getComputedStyle(e).pointerEvents), "none");
+    await page.getByRole("button", { name: "外观设置" }).click();
+    const look = page.getByRole("dialog", { name: "外观设置" });
+    await look.getByRole("radio", { name: "绛紫" }).click();
+    await look.getByRole("radio", { name: "黑金" }).click();
+    await look.getByRole("button", { name: "完成" }).click();
+    await look.waitFor({ state: "detached" });
+    assert.match(await page.locator(".felt").evaluate(e => getComputedStyle(e).backgroundImage), /rgb\(124, 76, 150\)/);
+    assert.match(await page.locator(".rack i").first().evaluate(e => getComputedStyle(e).backgroundImage), /rgb\(58, 58, 62\)/);
+    // 同一局内吉祥话不变。
+    await hand.last().click();
+    await hand.last().click();
+    assert.equal(await hand.count(), 13);
+    await page.clock.runFor(4000);
+    assert.equal(await blessing.textContent(), text);
+    assert.ok(await page.evaluate(fits));
+    assert.deepEqual(errors, []);
+    console.log(`${width}×${height} 二维牌桌：外观与吉祥话通过`);
     await page.close();
   }
 } finally {

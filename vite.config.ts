@@ -32,7 +32,7 @@ export default defineConfig({
       icons: sizes.map(s => ({ src: `${base}tile-${s}.png`, sizes: `${s}x${s}`, type: "image/png" })),
     },
     workbox: {
-      globPatterns: ["**/*.{html,js,css,png,mp3,webmanifest}"],
+      globPatterns: ["**/*.{html,js,css,png,mp3,woff2,webmanifest}"],
       navigateFallback: `${base}index.html`,
       navigateFallbackAllowlist: [new RegExp(`^${escaped}(?:index\\.html)?$`)],
     },

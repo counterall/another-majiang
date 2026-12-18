@@ -6,8 +6,8 @@ header button svg {
 .badge em { font-style: normal }
 .immersive {
   position: relative; isolation: isolate; overflow: hidden; display: block;
-  background: radial-gradient(ellipse at 55% -50%, #587488, #0b2336 70%, #030e1a);
-  --gold: #ffdd96;
+  background: radial-gradient(ellipse at 55% -50%, var(--sky-1), var(--sky-2) 70%, var(--sky-3));
+  --gold: color-mix(in srgb, var(--accent) 80%, #fff);
 }
 .immersive .scene, .immersive .felt {
   display: block; position: absolute; inset: 0; width: 100%; height: 100%;
@@ -20,11 +20,11 @@ header button svg {
 }
 .immersive header strong { font-size: 1.7em; color: var(--gold); letter-spacing: .08em }
 .immersive header button {
-  border-radius: 50%; padding: .62em; border: 1px solid #accdd050;
-  box-shadow: inset 0 1px #ffffff42, 0 3px 8px #04152c77;
-  background: linear-gradient(#27516add, #0a253ade);
+  border-radius: 50%; padding: .62em; border: 1px solid color-mix(in srgb, var(--trim) 45%, transparent);
+  box-shadow: inset 0 1px #ffffff42, 0 3px 8px #0007;
+  background: linear-gradient(color-mix(in srgb, var(--chip-1) 87%, transparent), color-mix(in srgb, var(--chip-2) 87%, transparent));
 }
-.immersive .rack, .immersive .river { display: none }
+.immersive .rack, .immersive .river, .immersive .blessing { display: none }
 .immersive .seat {
   position: absolute; width: auto; height: auto; padding: 0;
   font-size: clamp(11px, 2vmin, 20px);
@@ -37,13 +37,13 @@ header button svg {
 .immersive .badge {
   display: grid; grid-template-columns: auto auto; align-items: center;
   column-gap: .56em; padding: .42em .7em .42em .45em; border-radius: .8em;
-  color: #f0fcff; background: linear-gradient(160deg, #19455bea, #041725eb);
-  border: 1px solid #cae2e377; box-shadow: inset 0 1px #fff2, 0 .22em .45em #00132177;
+  color: #f0fcff; background: linear-gradient(160deg, color-mix(in srgb, var(--chip-1) 92%, transparent), color-mix(in srgb, var(--chip-2) 92%, transparent));
+  border: 1px solid color-mix(in srgb, var(--trim) 45%, transparent); box-shadow: inset 0 1px #fff2, 0 .22em .45em #0007;
 }
 .immersive .badge b {
-  display: grid; place-items: center; grid-row: span 2; border: 1px solid #efd9a7;
+  display: grid; place-items: center; grid-row: span 2; border: 1px solid var(--trim);
   font: bold 1.25em serif; width: 1.8em; height: 1.8em; color: #ffedc8;
-  border-radius: 50%; background: radial-gradient(at 35% 20%, #289b9e, #113c53);
+  border-radius: 50%; background: radial-gradient(at 35% 20%, var(--disc-1), var(--disc-2));
 }
 .immersive .s0 .badge b { background: radial-gradient(at 35% 20%, #cf6246, #702621) }
 .immersive .dealer {
@@ -53,7 +53,7 @@ header button svg {
 .immersive .call-pop { font-size: 2.2em }
 .immersive .badge span { max-width: 5em; white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
 .immersive .badge em { font: bold 1.15em Georgia, serif; color: var(--gold); text-align: center }
-.immersive .badge.active { border-color: #ffe0a3; box-shadow: 0 0 0 1px #dc913a, 0 0 1em #ffbb39a6 }
+.immersive .badge.active { border-color: var(--metal-1); box-shadow: 0 0 0 1px #dc913a, 0 0 1em #ffbb39a6 }
 .immersive footer {
   position: absolute; bottom: 1.7%; width: 100%; gap: 0; padding: 0;
   --w: min(6.8vw, 11.6dvh);
@@ -72,12 +72,12 @@ header button svg {
   font-size: clamp(12px, 2.1vmin, 20px); gap: .6em;
 }
 .immersive nav span {
-  background: #032638bf; color: #e4fcff; border-radius: 2em; padding: .38em 1em;
-  letter-spacing: .06em; box-shadow: inset 0 1px 1px #96e5ed55;
+  background: color-mix(in srgb, var(--chip-2) 75%, transparent); color: #f4f8ff; border-radius: 2em; padding: .38em 1em;
+  letter-spacing: .06em; box-shadow: inset 0 1px 1px #ffffff40;
 }
 .immersive nav button { border-radius: 2em; box-shadow: inset 0 1px #fffc, 0 .2em .45em #00232b99 }
 .immersive .overlay { z-index: 3 }
-.immersive .overlay article { background: linear-gradient(145deg, #164455, #082533); border-color: #d6b679 }
+.immersive .overlay article { background: linear-gradient(145deg, var(--chip-1), var(--chip-2)); border-color: var(--trim) }
 @media (max-height: 520px) {
   .immersive .badge { column-gap: .32em; padding: .3em }
   .immersive .badge b { font-size: 1em }

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { advance, nextSeat, thinkingDelay } from "../../packages/ai/single.ts";
 import { levels, styles, usesSearch, type Profile } from "../../packages/ai/profile.ts";
@@ -19,6 +19,10 @@ import { saveGame } from "./history.ts";
 import "./table.css";
 import { createTable } from "./scene.ts";
 import "./immersive.css";
+import { applyLook, getLook, pickBlessing, setLook, subscribeLook, themeNames, tileNames, type Look } from "./look.ts";
+
+// 模块导入时就设置主题，首屏不会先闪一下默认配色。
+applyLook(getLook());
 
 const singleNames = ["你", "小林", "老周", "阿晴"];
 const singleHumans = [true, false, false, false];
@@ -81,6 +85,8 @@ function Single() {
   const [round, setRound] = useState(() => deal());
   const [voices, setVoices] = useState(shuffleVoices);
   const [replay, setReplay] = useState(newReplay);
+  // 吉祥话跟随每局的 replay：只在开新局时换一句。
+  const [blessing, setBlessing] = useState(pickBlessing);
   const [paused, pause] = useState(false);
   const [{ profiles, warning }, setSettings] = useState(loadProfiles);
   function configure(seat: typeof opponents[number], profile: Profile) {
@@ -124,13 +130,13 @@ function Single() {
   }, [paused, round, turn, phase, profiles]);
 
   return <>
-    <Table key={replay.id} round={tableView(round, 0)} names={singleNames} voices={voices} replay={replay}
+    <Table key={replay.id} round={tableView(round, 0)} names={singleNames} voices={voices} replay={replay} blessing={blessing}
       move={action => {
         const next = advance(round, 0, action);
         setReplay({ ...replay, steps: [...replay.steps, { view: botView(round, 0), action }] });
         setRound(next);
       }}
-      restart={() => { pause(false); setReplay(newReplay()); setVoices(shuffleVoices());
+      restart={() => { pause(false); setReplay(newReplay()); setVoices(shuffleVoices()); setBlessing(pickBlessing());
         // 一局结束后按胡牌结果换庄；中途重新开局保持当前庄家。
         setRound(deal(phase.kind === "结束" ? nextDealer(round) : round.dealer));
       }}
@@ -143,6 +149,7 @@ type BoardProps = {
   lan?: Pick<Snapshot, "profiles" | "humans">;
   round: TableView;
   replay?: Replay;
+  blessing: string;
   names: string[];
   move: (action: Action) => void;
   restart?: () => void;
@@ -153,7 +160,34 @@ type BoardProps = {
   };
 };
 
-function Table({ round, replay, names, voices, move, restart, single, lan }: BoardProps) {
+function LookDialog({ close }: { close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const look = useSyncExternalStore(subscribeLook, getLook);
+  const [warning, setWarning] = useState("");
+  useLayoutEffect(() => { dialog.current?.showModal(); }, []);
+  const choose = (next: Look) => setWarning(setLook(next) ? "" : "本地保存失败，外观仅在本次打开页面期间有效。");
+  return <dialog className="look" ref={dialog} aria-label="外观设置" onClose={close}>
+    <h2>外观</h2>
+    <fieldset>
+      <legend>主题</legend>
+      {themeNames.map(theme => <label key={theme}>
+        <input type="radio" name="look-theme" checked={look.theme === theme} onChange={() => choose({ ...look, theme })}/>
+        <span className="swatch" data-theme={theme}/>{theme}
+      </label>)}
+    </fieldset>
+    <fieldset>
+      <legend>牌型</legend>
+      {tileNames.map(tiles => <label key={tiles}>
+        <input type="radio" name="look-tiles" checked={look.tiles === tiles} onChange={() => choose({ ...look, tiles })}/>
+        <span className="tiles" data-tiles={tiles}><i/><i/></span>{tiles}
+      </label>)}
+    </fieldset>
+    {warning && <p role="alert">{warning}</p>}
+    <button className="gold" onClick={() => dialog.current?.close()}>完成</button>
+  </dialog>;
+}
+
+function Table({ round, replay, blessing, names, voices, move, restart, single, lan }: BoardProps) {
   function playerName(s: typeof seats[number]) {
     const profile = s !== 0 && !lan?.humans[s] ? (single ?? lan)?.profiles[s] : undefined;
     return <>{names[s]}{profile && <small className="bot-level">·{profile.level}</small>}</>;
@@ -163,6 +197,8 @@ function Table({ round, replay, names, voices, move, restart, single, lan }: Boa
   const [immersive, setImmersive] = useState(false);
   const [selected, select] = useState<number>();
   const [sound, setSound] = useState(() => !muted);
+  const [styling, setStyling] = useState(false);
+  const look = useSyncExternalStore(subscribeLook, getLook);
   const paused = single?.paused ?? false;
   const ctx = useVoice(round, voices, lan?.humans ?? singleHumans, sound && !paused);
   const pop = useCallPop(round);
@@ -197,7 +233,7 @@ function Table({ round, replay, names, voices, move, restart, single, lan }: Boa
         console.warn("WebGL 2 不可用，使用二维牌桌");
         return;
       }
-      scene.current ??= createTable(element, context);
+      scene.current ??= createTable(element, context, getLook(), blessing);
       setImmersive(true);
     }
     enable();
@@ -214,6 +250,7 @@ function Table({ round, replay, names, voices, move, restart, single, lan }: Boa
   useLayoutEffect(() => {
     if (!immersive) return;
     const redraw = () => scene.current?.draw(round, hand);
+    scene.current?.restyle(look, blessing);
     const observer = new ResizeObserver(redraw);
     observer.observe(canvas.current!);
     redraw();
@@ -289,11 +326,16 @@ function Table({ round, replay, names, voices, move, restart, single, lan }: Boa
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-5v16l-5-5H3z"/>
           <path d={sound ? "M16 8q4 4 0 8M19 5q7 7 0 14" : "M16 9l6 6m0-6-6 6"}/></svg>
       </button>
+      <button onClick={() => setStyling(true)} aria-label="外观设置">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 0 0 0 18c1.4 0 1.9-1.2 1.1-2.3-.8-1.1 0-2.7 1.4-2.7H17a4 4 0 0 0 4-4c0-5-4-9-9-9z"/>
+          <circle cx="7.5" cy="11.5" r="1.2"/><circle cx="10" cy="7.3" r="1.2"/><circle cx="15" cy="7.8" r="1.2"/></svg>
+      </button>
       {single && <button onClick={() => single.pause(true)} aria-label="暂停 · 对手设置">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
       </button>}
     </header>
     <section className="felt">
+      <p className="blessing" aria-hidden="true">{blessing.slice(0, 2)}<br/>{blessing.slice(2)}</p>
       {!immersive && <div className="center"><span aria-live="polite">{status}</span></div>}
       {lost && <p key={lost.id} className="claim-lost" role="status">{lost.text}</p>}
       {seats.map(s => <div key={s} className={`seat s${(s - me + 4) % 4}`}>
@@ -334,6 +376,7 @@ function Table({ round, replay, names, voices, move, restart, single, lan }: Boa
         <Face tile={tile}/>
       </button>)}
     </footer>
+    {styling && <LookDialog close={() => setStyling(false)}/>}
     {(paused || phase.kind === "结束") && <div className="overlay">
       <article role="dialog" aria-modal="true" aria-label="对局菜单">
         {phase.kind === "结束" ? <>

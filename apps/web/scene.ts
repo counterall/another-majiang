@@ -2,32 +2,26 @@ import * as T from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { seats, type TableView } from "../../packages/engine/table.ts";
 import { tiles, type Tile } from "../../packages/engine/tiles.ts";
+import { themes, tileStyles, type Felt, type Look } from "./look.ts";
 
-function cloth() {
+const font = "\"LXGW WenKai Queyou\", \"Kaiti SC\", STKaiti, KaiTi, serif";
+
+function cloth([inner, middle, outer]: Felt) {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1024;
   const c = canvas.getContext("2d")!;
   const light = c.createRadialGradient(492, 415, 0, 512, 512, 660);
-  light.addColorStop(0, "#208a94");
-  light.addColorStop(.68, "#086674");
-  light.addColorStop(1, "#03313f");
+  light.addColorStop(0, inner);
+  light.addColorStop(.68, middle);
+  light.addColorStop(1, outer);
   c.fillStyle = light;
   c.fillRect(0, 0, 1024, 1024);
   c.translate(512, 512);
-  c.strokeStyle = "#0033434a";
+  c.strokeStyle = "#0000004a";
   c.lineWidth = 2;
   c.strokeRect(-334, -300, 668, 600);
-  c.strokeStyle = "#adebe525";
+  c.strokeStyle = "#ffffff25";
   c.strokeRect(-332, -298, 664, 596);
-  for (let i = 0; i < 8; i++) {
-    c.rotate(Math.PI / 4);
-    c.beginPath();
-    c.moveTo(0, -218);
-    c.bezierCurveTo(10, -152, 120, -154, 0, -36);
-    c.bezierCurveTo(-120, -154, -10, -152, 0, -218);
-    c.closePath();
-    c.stroke();
-  }
   const image = c.getImageData(0, 0, 1024, 1024);
   let noise = 143;
   for (let i = 0; i < image.data.length; i += 4) {
@@ -41,9 +35,49 @@ function cloth() {
   return texture;
 }
 
+// 竹背：程序画的竹纹（纵向纤维加一道竹节），不用图片。
+function bamboo() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 256;
+  const c = canvas.getContext("2d")!;
+  const tone = c.createLinearGradient(0, 0, 256, 0);
+  tone.addColorStop(0, "#c99d45");
+  tone.addColorStop(.5, "#e2bf68");
+  tone.addColorStop(1, "#b88a35");
+  c.fillStyle = tone;
+  c.fillRect(0, 0, 256, 256);
+  let noise = 71;
+  const next = () => (noise = (Math.imul(noise, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+  for (let x = 0; x < 256; x += 3 + next() * 5) {
+    c.fillStyle = `rgba(92, 64, 20, ${.06 + next() * .12})`;
+    c.fillRect(x, 0, 1 + next() * 1.5, 256);
+  }
+  c.fillStyle = "#6b4f1c66";
+  c.fillRect(0, 118, 256, 8);
+  c.fillStyle = "#fff3c840";
+  c.fillRect(0, 126, 256, 3);
+  const texture = new T.CanvasTexture(canvas);
+  texture.colorSpace = T.SRGBColorSpace;
+  return texture;
+}
+
+// 吉祥话：两行各两字，半透明金色，画在单独的平面上（竖屏拉伸桌布时不变形）。
+function lettering(canvas: HTMLCanvasElement, words: string) {
+  const c = canvas.getContext("2d")!;
+  c.clearRect(0, 0, canvas.width, canvas.height);
+  c.font = `236px ${font}`;
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  c.fillStyle = "#ffd98a";
+  c.shadowColor = "#3b1d0080";
+  c.shadowBlur = 12;
+  c.fillText(words.slice(0, 2), 256, 136, 500);
+  c.fillText(words.slice(2), 256, 384, 500);
+}
+
 const quarter = Math.PI / 2;
 
-export function createTable(canvas: HTMLCanvasElement, context: WebGL2RenderingContext) {
+export function createTable(canvas: HTMLCanvasElement, context: WebGL2RenderingContext, initial: Look, words: string) {
   const renderer = new T.WebGLRenderer({ canvas, context, antialias: true, alpha: true });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFSoftShadowMap;
@@ -62,11 +96,13 @@ export function createTable(canvas: HTMLCanvasElement, context: WebGL2RenderingC
   Object.assign(key.shadow.camera, { left: -18, right: 18, top: 16, bottom: -16, far: 48 });
   key.shadow.normalBias = .018;
   key.shadow.bias = -.0002;
-  scene.add(key, new T.HemisphereLight(0xe9ffff, 0x7da4b0, 1.85));
+  const ambient = new T.HemisphereLight(0xffffff, 0xffffff, 1.85);
+  scene.add(key, ambient);
   const fill = new T.DirectionalLight(0xfff9ed, 1.9);
   fill.position.set(-3, 6, 8);
   foreground.add(fill, new T.HemisphereLight(0xfff9ef, 0x90b2bc, 2));
-  const felt = cloth();
+  let felt: T.CanvasTexture | undefined;
+  let grain: T.CanvasTexture | undefined;
   const materials: T.Material[] = [];
   const geometries: T.BufferGeometry[] = [];
   function surface(color: number, metalness = 0, map: T.Texture | null = null) {
@@ -79,7 +115,7 @@ export function createTable(canvas: HTMLCanvasElement, context: WebGL2RenderingC
     geometries.push(geometry);
     return geometry;
   }
-  const base = new T.Mesh(new T.PlaneGeometry(26, 24), surface(0xffffff, 0, felt));
+  const base = new T.Mesh(new T.PlaneGeometry(26, 24), surface(0xffffff));
   geometries.push(base.geometry);
   base.rotation.x = -quarter;
   base.receiveShadow = true;
@@ -100,8 +136,24 @@ export function createTable(canvas: HTMLCanvasElement, context: WebGL2RenderingC
   }
   const ivory = surface(0xfff9e8);
   const jade = surface(0x00814e);
+  const seam = surface(0xe5b560, .6);
   const body = box(.976, 1.32, .34, .075);
   const back = box(.975, 1.317, .19, .059);
+  // 黑金的金线：牌身与牌背之间的一圈，所有牌共用一个几何体。
+  const line = box(.992, 1.336, .03, .075);
+  let lined = false;
+  const writing = document.createElement("canvas");
+  writing.width = writing.height = 512;
+  const words2d = new T.CanvasTexture(writing);
+  words2d.colorSpace = T.SRGBColorSpace;
+  const blessing = new T.Mesh(new T.PlaneGeometry(2.7, 2.7),
+    new T.MeshBasicMaterial({ map: words2d, transparent: true, opacity: .42, depthWrite: false }));
+  geometries.push(blessing.geometry);
+  materials.push(blessing.material);
+  blessing.rotation.x = -quarter;
+  blessing.position.y = .004;
+  blessing.visible = false;
+  scene.add(blessing);
   const ink = new T.PlaneGeometry(.914, 1.234);
   geometries.push(ink);
   const faces = new Map<Tile, T.MeshBasicMaterial>();
@@ -117,6 +169,11 @@ export function createTable(canvas: HTMLCanvasElement, context: WebGL2RenderingC
     cap.position.z = tile ? -.15 : .15;
     bodyMesh.castShadow = cap.castShadow = true;
     group.add(bodyMesh, cap);
+    if (lined) {
+      const ring = new T.Mesh(line, seam);
+      ring.position.z = tile ? -.07 : .07;
+      group.add(ring);
+    }
     if (tile) {
       const label = new T.Mesh(ink, faces.get(tile)!);
       label.position.z = .246;
@@ -152,6 +209,61 @@ export function createTable(canvas: HTMLCanvasElement, context: WebGL2RenderingC
     image.onerror = () => console.error("牌面纹理加载失败", t);
     image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}`;
   });
+
+  let look: Look | undefined;
+  let text = "";
+  let fontReady = false;
+  let disposed = false;
+  // 等字体加载完再画吉祥话；加载失败则用系统楷体，不报错。
+  document.fonts.load(`236px ${font}`, words).catch(() => undefined).then(() => {
+    if (disposed) return;
+    fontReady = true;
+    write(text);
+  });
+  function write(next: string) {
+    text = next;
+    if (!fontReady) return;
+    lettering(writing, text);
+    words2d.needsUpdate = true;
+    blessing.visible = true;
+    paint();
+  }
+  // 只在值变化时重画桌布、改材质；换主题不重建渲染器。
+  function restyle(next: Look, words: string) {
+    let changed = false;
+    if (next.theme !== look?.theme) {
+      const theme = themes[next.theme];
+      const old = felt;
+      felt = cloth(theme.felt);
+      (base.material as T.MeshStandardMaterial).map = felt;
+      (base.material as T.MeshStandardMaterial).needsUpdate = !old;
+      old?.dispose();
+      edge.color.setHex(theme.edge);
+      gold.color.setHex(theme.trim);
+      gold.metalness = theme.metal;
+      ambient.color.setHex(theme.sky);
+      ambient.groundColor.setHex(theme.ground);
+      changed = true;
+    }
+    if (next.tiles !== look?.tiles) {
+      const style = tileStyles[next.tiles];
+      ivory.color.setHex(style.body);
+      jade.color.setHex(style.back);
+      if (style.bamboo) grain ??= bamboo();
+      if (jade.map !== (style.bamboo ? grain! : null)) {
+        jade.map = style.bamboo ? grain! : null;
+        jade.needsUpdate = true;
+      }
+      jade.metalness = style.metal;
+      jade.roughness = style.rough;
+      lined = style.line;
+      changed = true;
+    }
+    look = next;
+    if (words !== text) write(words);
+    else if (changed) paint();
+  }
+  restyle(initial, words);
 
   function draw(round: TableView, hand: Tile[]) {
     const { width, height } = canvas.getBoundingClientRect();
@@ -231,11 +343,15 @@ export function createTable(canvas: HTMLCanvasElement, context: WebGL2RenderingC
   }
   return {
     draw,
+    restyle,
     dispose() {
+      disposed = true;
       cancelAnimationFrame(frame);
       images.forEach(i => { i.onload = i.onerror = null; });
       faces.forEach(m => m.map?.dispose());
-      felt.dispose();
+      felt?.dispose();
+      grain?.dispose();
+      words2d.dispose();
       geometries.forEach(g => g.dispose());
       materials.forEach(m => m.dispose());
       key.shadow.dispose();
