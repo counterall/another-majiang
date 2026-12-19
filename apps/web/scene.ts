@@ -142,7 +142,7 @@ export function createTable(canvas: HTMLCanvasElement, context: WebGL2RenderingC
   // 黑金的金线：牌身与牌背之间的一圈，所有牌共用一个几何体。
   const line = box(.992, 1.336, .03, .075);
   // 刚打出的牌（latest）下面垫的一圈金框：比牌身略大，压在牌底，材质随主题变色。
-  const halo = box(1.16, 1.5, .06, .1);
+  const halo = box(1.1, 1.44, .06, .1);
   let lined = false;
   const writing = document.createElement("canvas");
   writing.width = writing.height = 512;

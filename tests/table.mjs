@@ -55,6 +55,8 @@ async function checkNav(page) {
   const buttons = await page.locator("nav button").evaluateAll(items => items.map(b => ({
     label: b.getAttribute("aria-label"), text: b.textContent, faces: b.querySelectorAll(".face").length,
     hidden: [...b.querySelectorAll(".face")].every(f => f.getAttribute("aria-hidden") === "true" && !f.title),
+    // 牌面要真的画出来：3D 模式的提示区样式曾把按钮里的牌面也当作状态胶囊处理。
+    shown: [...b.querySelectorAll(".face")].every(f => f.checkVisibility() && f.offsetWidth > 4),
     picks: b.querySelectorAll(".face.pick").length,
   })));
   for (const b of buttons) {
@@ -63,6 +65,7 @@ async function checkNav(page) {
     assert.ok(kind in faceCounts, `未知动作按钮：${JSON.stringify(b)}`);
     assert.equal(b.faces, faceCounts[kind], `${kind} 按钮的牌面张数`);
     assert.ok(b.hidden, "按钮里的牌面应对读屏隐藏");
+    assert.ok(b.shown, `${kind} 按钮里的牌面应可见`);
     assert.equal(b.label, b.label.trim());
     assert.ok(b.label === kind || b.label.startsWith(`${kind} `), `读屏名：${b.label}`);
     assert.equal(b.picks, kind === "吃" ? 1 : 0);

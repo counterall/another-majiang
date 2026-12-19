@@ -71,7 +71,7 @@ header button svg {
   position: absolute; bottom: 19.7%; width: 100%; padding: 0 11%;
   font-size: clamp(12px, 2.1 * var(--vmin), 20px); gap: .6em;
 }
-.immersive nav span {
+.immersive nav > span {
   background: color-mix(in srgb, var(--chip-2) 75%, transparent); color: #f4f8ff; border-radius: 2em; padding: .38em 1em;
   letter-spacing: .06em; box-shadow: inset 0 1px 1px #ffffff40;
 }
@@ -106,7 +106,7 @@ header button svg {
   .immersive .s0 { bottom: 21% }
   .immersive .badge { font-size: clamp(11px, 3 * var(--vw), 17px); column-gap: .32em; padding: .35em }
   .immersive nav { bottom: 15%; font-size: clamp(13px, 3.5 * var(--vw), 18px) }
-  .immersive nav:has(button) span { display: none }
+  .immersive nav:has(button) > span { display: none }
 }
 @container app (max-aspect-ratio: 2/3) {
   .immersive footer { flex-wrap: wrap; --w: calc(12.4 * var(--vw)); row-gap: calc(1.5 * var(--vw)); padding: 0 4% }

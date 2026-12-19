@@ -74,6 +74,12 @@ test("latest：出牌窗口与下家摸牌后标出刚打出的牌，直到下�
 });
 
 test("latest：被吃碰杠走、杠后、补杠窗口、流局时没有", () => {
+  const chow = fixture([["五万"], ["三万", "四万", "东"], [], []]);
+  play(chow, 0, { kind: "出牌", tile: "五万" });
+  play(chow, 1, { kind: "吃", tile: "三万" });
+  assert.deepEqual(chow.phase, { kind: "出牌", seat: 1, source: "吃碰" });
+  assert.equal(tableView(chow, 0).latest, null);
+
   const pong = fixture([["五万"], [], ["五万", "五万", "东"], []]);
   play(pong, 0, { kind: "出牌", tile: "五万" });
   play(pong, 2, { kind: "碰" });
