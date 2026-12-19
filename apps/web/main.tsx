@@ -9,7 +9,7 @@ import { seats, winds, tableView, type TableView } from "../../packages/engine/t
 import { claimLost } from "../../packages/engine/calls.ts";
 import { bots as opponents, defaults, shuffleVoices, type Opponents, type Snapshot } from "../../packages/lan/protocol.ts";
 import { useVoice } from "./voice.ts";
-import { useCallPop } from "./callPop.ts";
+import { popDuration, useCallPop } from "./callPop.ts";
 import { Lan } from "./Lan.tsx";
 import { tiles, type Tile } from "../../packages/engine/tiles.ts";
 import { Face } from "./Face.tsx";
@@ -216,9 +216,24 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
   const look = useSyncExternalStore(subscribeLook, getLook);
   const paused = single?.paused ?? false;
   const ctx = useVoice(round, voices, lan?.humans ?? singleHumans, sound && !paused);
-  const pop = useCallPop(round);
+  const pops = useCallPop(round);
   const dealer = round.dealer;
   const { me, phase, actions } = round;
+  // 实时进入有胡牌者的结束时，先让胡/自摸弹字播完再显示结算；流局、挂载时已结束或减少动态效果时立即显示。
+  const stage = phase.kind !== "结束" ? "play" :
+    "winner" in phase || "winners" in phase ? "win" : "draw";
+  const [previousStage, setPreviousStage] = useState(stage);
+  const [resultReady, setResultReady] = useState(true);
+  if (stage !== previousStage) {
+    setPreviousStage(stage);
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    setResultReady(stage !== "win" || previousStage === "win" || reduced);
+  }
+  useEffect(() => {
+    if (stage !== "win" || resultReady) return;
+    const timer = setTimeout(() => setResultReady(true), popDuration + 100);
+    return () => clearTimeout(timer);
+  }, [stage, resultReady]);
   const [saved, setSaved] = useState("");
   useEffect(() => {
     if (phase.kind !== "结束" || !replay) return;
@@ -356,7 +371,8 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
       {seats.map(s => <div key={s} className={`seat s${(s - me + 4) % 4}`}>
         <div className={turn === s ? "badge active" : "badge"}>
           <b>{winds[s]}{s === dealer && <i className="dealer" title="庄家">庄</i>}</b> <span>{s === me ? "你" : playerName(s)}</span> <em>{score(round.scores[s])}</em>
-          {pop?.seat === s && <strong key={pop.id} className="call-pop" aria-hidden="true">{pop.text}</strong>}
+          {pops.filter(pop => pop.seat === s).map(pop =>
+            <strong key={pop.id} className="call-pop" aria-hidden="true">{pop.text}</strong>)}
         </div>
         <div className="rack">
           {s !== me && Array.from({ length: round.counts[s] }, (_, i) => <i key={i}/>)}
@@ -371,7 +387,7 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
           latest={round.latest?.seat === s ? round.latest.index : undefined}/>
       </div>)}
     </section>
-    <nav inert={paused}>
+    <nav inert={paused || phase.kind === "结束"}>
       {immersive && !canDiscard && <span aria-live="polite">{status}</span>}
       {canDiscard && (selected === undefined ? <span>点选手牌，再点一次打出</span> :
         <button className="gold" onClick={() => submit({ kind: "出牌", tile: hand[selected] })}>
@@ -385,7 +401,7 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
         </button>;
       })}
     </nav>
-    <footer inert={paused}>
+    <footer inert={paused || phase.kind === "结束"}>
       {immersive && round.melds[me].map((group, i) => <span className="fixed" key={`fixed${i}`}>
         {group?.map((t, j) => <Face tile={t} key={j}/>)}
       </span>)}
@@ -396,7 +412,7 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
       </button>)}
     </footer>
     {styling && <LookDialog close={() => setStyling(false)}/>}
-    {(paused || phase.kind === "结束") && <div className="overlay">
+    {(paused || (phase.kind === "结束" && resultReady)) && <div className="overlay">
       <article role="dialog" aria-modal="true" aria-label="对局菜单">
         {phase.kind === "结束" ? <>
           <h2>{phase.result}</h2>
