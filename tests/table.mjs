@@ -91,7 +91,9 @@ async function checkNav(page) {
     const status = document.querySelector("nav > span[aria-live]");
     return {
       immersive: !!document.querySelector(".immersive"),
-      hint: !!document.querySelector("nav > span:not([aria-live])"),
+      // 轮到出牌且未选牌时是选牌提示；选中后出现「打出」按钮。两种情况下都没有 aria-live 状态文字。
+      hint: !!document.querySelector("nav > span:not([aria-live])") ||
+        [...document.querySelectorAll("nav button")].some(b => b.textContent.startsWith("打出")),
       status: status && { width: status.offsetWidth, height: status.offsetHeight, clip: getComputedStyle(status).clipPath },
       buttons: [...document.querySelectorAll("nav button")].map(rect),
       badges: [...document.querySelectorAll(".badge")].map(rect),
