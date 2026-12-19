@@ -739,12 +739,15 @@ try {
     const hand = page.locator("footer button");
     await hand.first().waitFor();
     await page.locator(".immersive canvas").waitFor();
-    const framesBefore = await page.evaluate(() => window.framesRequested);
+    // 先等字体与贴图加载触发的重绘跑完，再清零计数，确保后面数到的是 resize 触发的重绘。
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await page.clock.runFor(100);
+    await page.evaluate(() => { window.framesRequested = 0; });
     await setScreen(page, screen);
     await page.clock.runFor(100);
     // 安全区变化（旋转/切换全屏）时布局尺寸可能不变，画布的 ResizeObserver 不会触发；
     // 必须由 resize 事件触发重绘，不能等到点击手牌后的状态更新。
-    assert.ok(await page.evaluate(() => window.framesRequested) > framesBefore,
+    assert.ok(await page.evaluate(() => window.framesRequested) > 0,
       "安全区变化后 3D 画布应自行重绘");
     const press = locator => touch ? locator.tap() : locator.click();
     assert.ok(await page.evaluate(fits), "3D 安全区下不应产生滚动溢出");
