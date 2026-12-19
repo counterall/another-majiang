@@ -354,10 +354,10 @@ try {
     await hand.last().click();
     assert.equal(await hand.count(), 13);
     // 刚打出的牌在二维牌河里加金边，全桌只有这一张（3D 模式下二维牌河隐藏，只在这里断言）。
-    await page.locator(".s0 .river .face.latest").waitFor();
-    assert.equal(await page.locator(".s0 .river .face.latest").count(), 1);
-    assert.equal(await page.locator(".river .face.latest").count(), 1);
-    assert.equal(await page.locator(".s0 .river .face").last().getAttribute("class"), "face latest");
+    // 这里的时钟仍在走，电脑可能已经把它吃碰走：那时牌河里没有这张，也没有金边。
+    const discards = await page.locator(".s0 .river .face").evaluateAll(faces => faces.map(f => f.className));
+    assert.equal(await page.locator(".river .face.latest").count(), discards.length);
+    if (discards.length) assert.deepEqual(discards, ["face latest"]);
     await page.clock.runFor(4000);
     assert.equal(await blessing.textContent(), text);
     assert.ok(await page.evaluate(fits));
