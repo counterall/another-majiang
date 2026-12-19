@@ -8,10 +8,12 @@ import { startRound } from "../packages/engine/round.ts";
 import { defaults } from "../packages/lan/protocol.ts";
 
 // 用预先写好的 table.json 开服，直接以 Socket.IO 校验服务器对命令的处理。
-async function table(round, dealer) {
+async function table(round, dealer, players = [
+  { key: "a".repeat(48), name: "房主" }, { key: "b".repeat(48), name: "老周" }, null, null,
+]) {
   const directory = mkdtempSync("dist-lan-test-");
   writeFileSync(`${directory}/table.json`, JSON.stringify({
-    players: [{ key: "a".repeat(48), name: "房主" }, { key: "b".repeat(48), name: "老周" }, null, null],
+    players,
     profiles: defaults, revision: 7, dealer, round, records: [0, 1, 2, 3].map(i => ({ id: `${i}`, steps: [] })),
   }));
   const server = serve(0, directory, "127.0.0.1");
@@ -26,6 +28,25 @@ async function table(round, dealer) {
   };
   return { directory, origin, client, close: async () => { await server.io.close(); rmSync(directory, { recursive: true }); } };
 }
+// 记录弹字与结算行出现的时间（测试要确认弹字先出现、结算延后）。
+const installEvents = () => {
+  window.pops = [];
+  window.reveals = [];
+  window.startedAt = performance.now();
+  new MutationObserver(records => {
+    for (const r of records) for (const node of r.addedNodes) {
+      if (!(node instanceof Element)) continue;
+      if (node.matches(".call-pop"))
+        window.pops.push({
+          text: node.textContent, seat: node.closest(".seat").className.match(/s\d/)[0], time: performance.now(),
+          overlay: !!document.querySelector(".overlay"),
+          inert: ["nav", "footer"].every(selector => document.querySelector(selector)?.hasAttribute("inert")),
+        });
+      for (const row of node.matches(".reveal") ? [node] : [...node.querySelectorAll(".reveal")])
+        window.reveals.push(performance.now());
+    }
+  }).observe(document, { childList: true, subtree: true });
+};
 async function until(check, message) {
   for (let i = 0; i < 250; i++) {
     if (check()) return;
@@ -162,10 +183,11 @@ async function buttons() {
     items.map(f => [f.getAttribute("aria-hidden"), f.className]));
   const open = async (round, check) => {
     const t = await table(round, 0);
-    const page = await browser.newPage({ viewport: { width: 844, height: 390 } });
+    const page = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true });
     try {
       page.setDefaultTimeout(8000);
       page.on("pageerror", e => errors.push(e.message));
+      await page.addInitScript(installEvents);
       await page.addInitScript(key => localStorage.setItem("queyou.guest", key), "b".repeat(48));
       const host = t.client("a".repeat(48), true);
       await page.goto(`${t.origin}/?join`);
@@ -180,11 +202,62 @@ async function buttons() {
   };
   const labels = page => page.locator("nav button").evaluateAll(items => items.map(b => b.getAttribute("aria-label")));
 
+  // 提示区按钮都在视口内、可点中、互不重叠，也不压住名牌和手牌；页面无滚动溢出。
+  const checkNavLayout = async (page, message) => {
+    const layout = await page.evaluate(() => {
+      const rect = el => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+      const footer = document.querySelector("footer");
+      const nav = document.querySelector("nav");
+      const style = getComputedStyle(nav);
+      return {
+        buttons: [...document.querySelectorAll("nav button")].map(b => {
+          const r = rect(b);
+          return { ...r, label: b.getAttribute("aria-label"), visible: b.checkVisibility(),
+            hit: document.elementFromPoint((r.l + r.r) / 2, (r.t + r.b) / 2)?.closest("nav button") === b };
+        }),
+        badges: [...document.querySelectorAll(".badge")].map(rect), footer: footer && rect(footer),
+        nav: { ...rect(nav), paddingLeft: parseFloat(style.paddingLeft), paddingRight: parseFloat(style.paddingRight),
+          flexWrap: style.flexWrap, overflowX: style.overflowX,
+          scrollWidth: nav.scrollWidth, clientWidth: nav.clientWidth, scrollHeight: nav.scrollHeight, clientHeight: nav.clientHeight },
+        immersive: !!document.querySelector(".immersive"),
+        width: innerWidth, height: innerHeight,
+        fits: document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight,
+      };
+    });
+    assert.ok(layout.fits, `${message}：不应产生滚动溢出`);
+    const scrolls = layout.nav.overflowX === "auto" && layout.nav.scrollWidth > layout.nav.clientWidth + 1;
+    if (!layout.immersive) {
+      assert.equal(layout.nav.flexWrap, "wrap", `${message}：二维提示区应换行`);
+      assert.notEqual(layout.nav.overflowX, "auto", `${message}：二维提示区不应横向滚动`);
+    } else if (layout.width > layout.height) {
+      assert.equal(layout.nav.flexWrap, "wrap", `${message}：3D 横屏提示区应换行`);
+      assert.ok(Math.abs(layout.nav.paddingLeft - layout.width * .13) <= 1 &&
+        Math.abs(layout.nav.paddingRight - layout.width * .13) <= 1,
+        `${message}：3D 横屏提示区左右应各留 13% 边距：${JSON.stringify(layout.nav)}`);
+    }
+    assert.ok(layout.nav.scrollHeight <= layout.nav.clientHeight + 1, `${message}：提示区不应被裁掉`);
+    const overlap = (a, b) => a.l < b.r - .5 && b.l < a.r - .5 && a.t < b.b - .5 && b.t < a.b - .5;
+    for (const b of layout.buttons) {
+      assert.ok(b.visible, `${message}：${b.label} 应可见`);
+      assert.ok(b.hit, `${message}：${b.label} 应可点中`);
+      assert.ok(b.l >= -.5 && b.t >= -.5 && b.r <= layout.width + .5 && b.b <= layout.height + .5,
+        `${message}：${b.label} 应在视口内`);
+      assert.ok(b.t >= layout.nav.t - .5 && b.b <= layout.nav.b + .5, `${message}：${b.label} 应落在提示区高度内`);
+      if (!scrolls) assert.ok(b.l >= layout.nav.l + layout.nav.paddingLeft - .5 &&
+        b.r <= layout.nav.r - layout.nav.paddingRight + .5, `${message}：${b.label} 应在提示区内容范围内`);
+      for (const badge of layout.badges) assert.ok(!overlap(b, badge), `${message}：${b.label} 不应压住名牌`);
+      if (layout.footer) assert.ok(!overlap(b, layout.footer), `${message}：${b.label} 不应压住手牌`);
+    }
+    for (let i = 0; i < layout.buttons.length; i++) for (let j = i + 1; j < layout.buttons.length; j++) {
+      assert.ok(!overlap(layout.buttons[i], layout.buttons[j]), `${message}：按钮之间不应重叠`);
+    }
+  };
+
   // 房主打出五万：客人可吃（三种）、碰、明杠。
   const response = startRound(() => .5, 0);
   response.hands = [["六条", "白"], ["三万", "四万", "五万", "五万", "五万", "六万", "七万", "一筒", "二筒", "三筒", "中", "东", "西"], ["七条"], ["八筒"]];
   response.phase = { kind: "响应", seat: 0, tile: "五万", source: "出牌", replies: {} };
-  await open(response, async page => {
+  await open(response, async (page, host) => {
     assert.deepEqual(await labels(page), ["碰", "明杠", "吃 三万四万五万", "吃 四万五万六万", "吃 五万六万七万", "过"]);
     const named = name => page.getByRole("button", { name, exact: true });
     const pick = (i, n) => Array.from({ length: n }, (_, j) => ["true", j === i ? "face pick" : "face"]);
@@ -198,8 +271,10 @@ async function buttons() {
     assert.equal(await named("吃 四万五万六万").textContent(), "吃");
     // 窗口牌画进房主的牌河并加金边，全桌只有这一张。
     assert.deepEqual(await page.locator(".river .face.latest").evaluateAll(items => items.map(f => f.ariaLabel)), ["五万"]);
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
-      document.documentElement.scrollHeight <= innerHeight), "提示区按钮不应产生滚动溢出");
+    await checkNavLayout(page, "六个按钮的响应窗口");
+    // 六个按钮都可点：「过」能关闭窗口。
+    await named("过").click();
+    await until(() => host.state.table.phase.kind === "出牌", "过未生效");
   });
 
   // 客人摸牌后可暗杠东、补杠发（已碰）；上家（房主）牌河为空，没有金边。
@@ -230,11 +305,170 @@ async function buttons() {
     assert.equal(host.state.table.melds[1][0], null);
     const row = page.locator("article .reveal");
     await row.waitFor();
+    await page.waitForFunction(() => window.reveals.length > 0);
+    const events = await page.evaluate(() => ({ pops: window.pops, reveals: window.reveals }));
+    const selfPop = events.pops.find(pop => pop.text === "自摸");
+    assert.ok(selfPop, "自摸后应先出现「自摸」弹字");
+    assert.equal(selfPop.overlay, false, "「自摸」弹字出现时结算弹窗应延后");
+    assert.equal(selfPop.inert, true, "结束阶段提示区与手牌应立刻 inert");
+    const delay = events.reveals[0] - selfPop.time;
+    assert.ok(delay >= 1400 && delay <= 3000,
+      `结算行应比「自摸」弹字晚约 1.6 秒：${Math.round(delay)}ms`);
     assert.equal(await row.count(), 1);
     assert.deepEqual(await row.locator(".face").evaluateAll(items => items.map(f => f.ariaLabel)), [
       "发", "发", "发", "发", "三万", "四万", "一筒", "二筒", "三筒", "七条", "八条", "九条", "中", "中", "五万"]);
     assert.deepEqual(await row.locator(".face.pick").evaluateAll(items => items.map(f => f.ariaLabel)), ["五万"]);
   });
+}
+
+// 一炮多响：两位客人同时可胡，各点「胡」后两边同时弹出两个「胡」。
+async function multiWin() {
+  const waiting = ["三万", "四万", "一筒", "二筒", "三筒", "四筒", "五筒", "六筒", "七条", "八条", "九条", "中", "中"];
+  const round = startRound(() => .5, 0);
+  round.hands = [["六条", "白"], [...waiting], [...waiting], ["八筒"]];
+  round.phase = { kind: "响应", seat: 3, tile: "五万", source: "出牌", replies: {} };
+  const t = await table(round, 0, [
+    { key: "a".repeat(48), name: "房主" }, { key: "b".repeat(48), name: "老周" },
+    { key: "c".repeat(48), name: "阿晴" }, null,
+  ]);
+  const pages = [];
+  try {
+    const host = t.client("a".repeat(48), true);
+    for (const key of ["b".repeat(48), "c".repeat(48)]) {
+      const page = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true });
+      page.setDefaultTimeout(8000);
+      page.on("pageerror", e => errors.push(e.message));
+      await page.addInitScript(installEvents);
+      await page.addInitScript(key => localStorage.setItem("queyou.guest", key), key);
+      await page.goto(`${t.origin}/?join`);
+      pages.push(page);
+    }
+    await until(() => host.state?.table && !host.state.missing.length, "未进入对局");
+    const wins = pages.map(page => page.getByRole("button", { name: "胡", exact: true }));
+    for (const win of wins) await win.waitFor();
+    await Promise.all(wins.map(win => win.click()));
+    await until(() => host.state?.table?.phase.kind === "结束", "未结束");
+    assert.equal(host.state.table.phase.winners.length, 2);
+    for (const page of pages) {
+      await page.waitForFunction(() => window.pops.length >= 2);
+      await page.locator("article .reveal").first().waitFor();
+      await page.waitForFunction(() => window.reveals.length > 0);
+      const events = await page.evaluate(() => ({ pops: window.pops, reveals: window.reveals }));
+      assert.deepEqual(events.pops.map(pop => pop.text), ["胡", "胡"]);
+      assert.equal(new Set(events.pops.map(pop => pop.seat)).size, 2, "两个「胡」应属于不同座位");
+      assert.ok(Math.max(...events.pops.map(pop => pop.time)) - Math.min(...events.pops.map(pop => pop.time)) < 200,
+        "一炮多响应同时弹出两个「胡」");
+      assert.ok(events.pops.every(pop => !pop.overlay && pop.inert),
+        "一炮多响应先弹字，提示区与手牌 inert，结算延后");
+      assert.equal(await page.locator("article .reveal").count(), 2);
+      const delay = events.reveals[0] - Math.max(...events.pops.map(pop => pop.time));
+      assert.ok(delay >= 1400 && delay <= 3000,
+        `一炮多响的结算也应等弹字播完（约 1.6 秒）：${Math.round(delay)}ms`);
+    }
+    host.disconnect();
+  } finally {
+    for (const page of pages) await page.close();
+    await t.close();
+  }
+}
+
+// 页面重连到一个已经结束（有胡牌者）的局面：立即显示结算，不出现弹字。
+async function reconnectEnded() {
+  const round = startRound(() => .5, 0);
+  round.phase = { kind: "结束", result: "自摸", winner: 1 };
+  const t = await table(round, 0);
+  const page = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true });
+  try {
+    page.setDefaultTimeout(8000);
+    page.on("pageerror", e => errors.push(e.message));
+    await page.addInitScript(installEvents);
+    await page.addInitScript(key => localStorage.setItem("queyou.guest", key), "b".repeat(48));
+    const host = t.client("a".repeat(48), true);
+    await page.goto(`${t.origin}/?join`);
+    await page.locator("article .reveal").waitFor();
+    await page.waitForFunction(() => window.reveals.length > 0);
+    const events = await page.evaluate(() => ({ pops: window.pops, reveals: window.reveals, started: window.startedAt }));
+    assert.equal(events.pops.length, 0, "重连到已结束局面不应弹字");
+    assert.ok(events.reveals[0] - events.started < 1500,
+      `已结束局面应立即显示结算：${Math.round(events.reveals[0] - events.started)}ms`);
+    assert.equal(await page.locator("article h2").textContent(), "自摸");
+    assert.notEqual(await page.locator("nav").getAttribute("inert"), null, "结束阶段提示区应 inert");
+    assert.notEqual(await page.locator("footer").getAttribute("inert"), null, "结束阶段手牌应 inert");
+    host.disconnect();
+  } finally {
+    await page.close();
+    await t.close();
+  }
+}
+
+// 减少动态效果时不延后结算：自摸后弹字与结算行几乎同时出现。
+async function reducedMotionWin() {
+  const self = startRound(() => .5, 0);
+  self.hands = [["六条"], ["中", "三万", "一筒", "九条", "二筒", "八条", "四万", "三筒", "七条", "中", "五万"], ["七条"], ["八筒"]];
+  self.melds[1] = [{ kind: "暗杠", tiles: ["发", "发", "发", "发"] }];
+  self.phase = { kind: "出牌", seat: 1, source: "摸牌" };
+  const t = await table(self, 0);
+  const page = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true });
+  try {
+    page.setDefaultTimeout(8000);
+    page.on("pageerror", e => errors.push(e.message));
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.addInitScript(installEvents);
+    await page.addInitScript(key => localStorage.setItem("queyou.guest", key), "b".repeat(48));
+    const host = t.client("a".repeat(48), true);
+    await page.goto(`${t.origin}/?join`);
+    await page.getByRole("button", { name: "自摸", exact: true }).click();
+    await until(() => host.state.table.phase.kind === "结束", "未结束");
+    await page.locator("article .reveal").waitFor();
+    await page.waitForFunction(() => window.reveals.length > 0);
+    const events = await page.evaluate(() => ({ pops: window.pops, reveals: window.reveals }));
+    const pop = events.pops.find(item => item.text === "自摸");
+    assert.ok(pop, "减少动态效果时仍出现「自摸」弹字");
+    assert.equal(pop.overlay, true, "减少动态效果时弹字出现时结算弹窗已同时显示");
+    assert.equal(pop.inert, true, "结束阶段提示区与手牌应立刻 inert");
+    assert.ok(events.reveals[0] - pop.time < 500,
+      `减少动态效果时应立即显示结算：${Math.round(events.reveals[0] - pop.time)}ms`);
+    host.disconnect();
+  } finally {
+    await page.close();
+    await t.close();
+  }
+}
+
+// 流局立即显示结算，不弹字。
+async function drawImmediate() {
+  const round = startRound(() => .5, 0);
+  round.wall = [];
+  round.hands = [["六条"], ["五万", "五万", "一筒", "二筒", "三筒", "四筒", "六筒", "七筒", "八筒", "九筒", "一条", "三条", "五条", "九条"], ["九筒"], ["八筒"]];
+  round.phase = { kind: "出牌", seat: 1, source: "摸牌" };
+  const t = await table(round, 0);
+  const page = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true });
+  try {
+    page.setDefaultTimeout(8000);
+    page.on("pageerror", e => errors.push(e.message));
+    await page.addInitScript(installEvents);
+    await page.addInitScript(key => localStorage.setItem("queyou.guest", key), "b".repeat(48));
+    const host = t.client("a".repeat(48), true);
+    await page.goto(`${t.origin}/?join`);
+    const hand = page.locator("footer button");
+    await hand.last().waitFor();
+    // 最后一张牌墙（这里设为已空）打出后无人能管，直接流局。
+    await hand.last().click();
+    const started = Date.now();
+    await hand.last().click();
+    await page.locator("article h2").waitFor();
+    const elapsed = Date.now() - started;
+    assert.equal(await page.locator("article h2").textContent(), "流局");
+    assert.ok(elapsed < 1000, `流局应立即显示结算：${elapsed}ms`);
+    assert.equal((await page.evaluate(() => window.pops)).length, 0, "流局不弹字");
+    assert.notEqual(await page.locator("nav").getAttribute("inert"), null, "流局结束阶段提示区应 inert");
+    assert.notEqual(await page.locator("footer").getAttribute("inert"), null, "流局结束阶段手牌应 inert");
+    await until(() => host.state.table.phase.kind === "结束", "未结束");
+    host.disconnect();
+  } finally {
+    await page.close();
+    await t.close();
+  }
 }
 
 const directory = mkdtempSync("dist-lan-test-");
@@ -349,6 +583,10 @@ try {
   await protocol();
   await reveal();
   await buttons();
+  await multiWin();
+  await reconnectEnded();
+  await reducedMotionWin();
+  await drawImmediate();
   assert.deepEqual(errors, []);
   console.log("房主审批、断线重连、混合牌局与结算一致；放弃本局、电脑接替与协议校验通过");
 } finally {

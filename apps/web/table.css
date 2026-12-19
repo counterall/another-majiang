@@ -65,7 +65,9 @@ main {
   height: 100%;
   min-height: 320px;
   display: grid;
-  grid-template-rows: auto 1fr max(42px, 8 * var(--vh)) auto;
+  grid-template-rows: auto 1fr auto auto;
+  /* 手牌牌面宽度：2D 的 footer 与提示区按钮都从这里取，3D 在 immersive.css 中覆盖。 */
+  --hand: min(6.35 * var(--vw), 9.5 * var(--vh), 86px);
   background: linear-gradient(115deg, var(--bg), var(--page), var(--bg));
   user-select: none;
 }
@@ -126,10 +128,10 @@ button:disabled { cursor: default }
   display: inline-block; margin-left: .3em; padding: 0 .25em; border-radius: .3em;
   font: bold .75em/1.35 sans-serif; font-style: normal; color: #4a1608; background: var(--metal-2);
 }
-/* 吃碰杠弹字：贴在名牌朝牌桌中间的一侧，只动画 transform/opacity，不接收点击。 */
+/* 吃碰杠胡自摸弹字：贴在名牌朝牌桌中间的一侧，只动画 transform/opacity，不接收点击。 */
 .call-pop {
   position: absolute; z-index: 1; pointer-events: none; white-space: nowrap;
-  font: 900 2.4em/1 "LXGW WenKai Queyou", "Noto Serif SC", "Songti SC", serif; color: #ffd35c;
+  font: 900 clamp(48px, 15 * var(--vmin), 132px)/1 "LXGW WenKai Queyou", "Noto Serif SC", "Songti SC", serif; color: #ffd35c;
   -webkit-text-stroke: .06em #3b1500; paint-order: stroke fill;
   text-shadow: 0 .04em 0 #3b1500, 0 0 .3em #000b;
   translate: -50% -50%; animation: call-pop 1.5s ease-out both;
@@ -188,19 +190,26 @@ button:disabled { cursor: default }
    用 outline，不改变牌的尺寸和布局。 */
 .face.latest { outline: max(2px, calc(var(--w) * .07)) solid var(--metal-2); outline-offset: 1px }
 .face.pick { outline: 2px solid var(--metal-2); outline-offset: 1px }
-/* 提示区按钮里的小牌面：宽度跟字号走，按钮高度与只有文字时相近。 */
+/* 提示区按钮：文字约手牌宽度的 30%（13–24px），按钮里的牌面为手牌宽度的 80%；放不下时换行。 */
+nav button {
+  flex: none; padding: .35em .8em;
+  font-size: max(13px, min(calc(var(--hand) * .3), 24px));
+}
+nav button:not(:has(.face)) { min-height: 44px }
 nav button:has(.face) { display: inline-flex; align-items: center; gap: 1px; padding-block: .2em }
-nav button .face { --w: 1.2em; box-shadow: 0 1px var(--side) }
+nav button .face { --w: calc(var(--hand) * .8); box-shadow: 0 1px var(--side) }
 nav button .face:first-of-type { margin-left: .4em }
+nav button .face.pick { outline-width: max(2px, calc(var(--w) * .05)) }
 nav .gold .face.pick { outline-color: #7a4a0c }
 @keyframes land { from { opacity: .4; transform: translateY(-10px) } }
-nav { color: #d3e5d6; overflow-x: auto; justify-content: safe center; white-space: nowrap }
-footer { padding: var(--vh) 0 calc(3 * var(--vh)); gap: 2px; --w: min(6.35 * var(--vw), 9.5 * var(--vh), 86px) }
+nav { color: #d3e5d6; flex-wrap: wrap; justify-content: safe center; white-space: nowrap }
+main:not(.immersive) nav { min-height: max(42px, 8 * var(--vh)) }
+footer { padding: var(--vh) 0 calc(3 * var(--vh)); gap: 2px; --w: var(--hand) }
 footer button { background: none; padding: 0; border: none; transition: transform .14s }
 footer .face { box-shadow: 0 calc(.55 * var(--vh)) var(--side), 0 var(--vh) var(--back-2), 0 calc(1.4 * var(--vh)) var(--vh) #0009 }
 footer [aria-pressed=true] { transform: translateY(calc(-1.8 * var(--vh))); outline: 3px solid #f2c771 }
 .draw { margin-left: var(--vw) }
-.overlay { position: fixed; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 73%, transparent); overflow: auto }
+.overlay { position: fixed; inset: 0; z-index: 3; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 73%, transparent); overflow: auto }
 article { background: var(--panel); border: 1px solid var(--trim); border-radius: 20px; padding: calc(2 * var(--vh)) calc(3 * var(--vw)); text-align: center }
 article b { color: var(--accent); margin-left: 2em }
 article button { margin: 4px }
@@ -261,7 +270,7 @@ article .reveal .face.pick { margin-left: .3em }
 .place { display: flex; align-items: center; gap: .6em; margin: .6em 0; flex-wrap: wrap }
 .place span { margin-right: auto }
 .lobby button:disabled { opacity: .55 }
-.notice { position: fixed; top: 1em; left: 50%; transform: translateX(-50%); color: #ffcc95; z-index: 2 }
+.notice { position: fixed; top: 1em; left: 50%; transform: translateX(-50%); color: #ffcc95; z-index: 4 }
 .profiles > span, article [role=alert] { color: var(--accent) }
 .profile select { padding: .5em; font: inherit; color: #fff4d6; background: var(--panel-2); border: 1px solid var(--trim); border-radius: 6px }
 .overlay article { max-width: calc(95 * var(--vw)); max-height: calc(96 * var(--vh)); overflow-y: auto }
