@@ -227,7 +227,7 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
   if (stage !== previousStage) {
     setPreviousStage(stage);
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    setResultReady(stage !== "win" || previousStage === "win" || reduced);
+    setResultReady(stage !== "win" || reduced);
   }
   useEffect(() => {
     if (stage !== "win" || resultReady) return;

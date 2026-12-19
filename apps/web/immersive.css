@@ -76,12 +76,11 @@ header button svg {
   letter-spacing: .06em; box-shadow: inset 0 1px 1px #ffffff40;
 }
 /* 出现动作按钮时状态文字只留给读屏，不占行。 */
-.immersive nav:has(button) > span {
+.immersive nav:has(button) > span[aria-live] {
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
   clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0;
 }
 .immersive nav button { border-radius: 2em; box-shadow: inset 0 1px #fffc, 0 .2em .45em #00232b99 }
-.immersive .overlay { z-index: 3 }
 .immersive .overlay article { background: linear-gradient(145deg, var(--chip-1), var(--chip-2)); border-color: var(--trim) }
 @container app (max-height: 520px) {
   .immersive .badge { column-gap: .32em; padding: .3em }

@@ -52,7 +52,7 @@ const brightness = async (page, box) => {
 const faceCounts = { 吃: 3, 碰: 3, 明杠: 4, 暗杠: 4, 补杠: 4, 胡: 1, 自摸: 1, 过: 0 };
 let navChecked = 0;
 async function checkNav(page) {
-  const handWidth = await page.locator("footer .face").first().evaluate(f => f.offsetWidth);
+  const handWidth = await page.locator("footer button .face").first().evaluate(f => f.offsetWidth);
   const buttons = await page.locator("nav button").evaluateAll(items => items.map(b => ({
     label: b.getAttribute("aria-label"), text: b.textContent, faces: b.querySelectorAll(".face").length,
     faceWidths: [...b.querySelectorAll(".face")].map(f => f.offsetWidth),
@@ -88,7 +88,10 @@ async function checkNav(page) {
     const rect = el => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
     const footer = document.querySelector("footer");
     const nav = document.querySelector("nav");
+    const status = document.querySelector("nav > span[aria-live]");
     return {
+      immersive: !!document.querySelector(".immersive"),
+      status: status && { width: status.offsetWidth, height: status.offsetHeight, clip: getComputedStyle(status).clipPath },
       buttons: [...document.querySelectorAll("nav button")].map(rect),
       badges: [...document.querySelectorAll(".badge")].map(rect),
       footer: footer && rect(footer), width: innerWidth, height: innerHeight,
@@ -98,6 +101,11 @@ async function checkNav(page) {
     };
   });
   assert.ok(layout.fits, "提示区按钮不应产生滚动溢出");
+  if (layout.immersive && buttons.some(b => !b.text.startsWith("打出"))) {
+    // 3D 出现动作按钮时，状态文字只剩读屏可读（1px 裁剪），不占行。
+    assert.ok(layout.status && layout.status.width <= 1 && layout.status.height <= 1 &&
+      layout.status.clip !== "none", `3D 状态文字应只留给读屏：${JSON.stringify(layout.status)}`);
+  }
   const overlap = (a, b) => a.l < b.r - .5 && b.l < a.r - .5 && a.t < b.b - .5 && b.t < a.b - .5;
   for (const b of layout.buttons) {
     assert.ok(b.l >= -.5 && b.t >= -.5 && b.b <= layout.height + .5 && (layout.scrolls || b.r <= layout.width + .5),
@@ -268,6 +276,7 @@ try {
       await checkNav(page);
       if (await hand.last().isEnabled()) {
         await press(hand.last());
+        await checkNav(page);
         await press(hand.last());
       } else if (await page.locator("nav button").first().isVisible()) {
         // 响应期间只高亮自己，不亮起任何电脑座位，以免泄露谁能抢牌。
@@ -427,6 +436,7 @@ try {
       await checkNav(page);
       if (await hand.last().isEnabled()) {
         await hand.last().click();
+        await checkNav(page);
         await hand.last().click();
       } else if (await page.locator("nav button").first().isVisible()) {
         await page.locator("nav button").first().click();

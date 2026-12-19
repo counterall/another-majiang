@@ -128,7 +128,7 @@ button:disabled { cursor: default }
   display: inline-block; margin-left: .3em; padding: 0 .25em; border-radius: .3em;
   font: bold .75em/1.35 sans-serif; font-style: normal; color: #4a1608; background: var(--metal-2);
 }
-/* 吃碰杠弹字：贴在名牌朝牌桌中间的一侧，只动画 transform/opacity，不接收点击。 */
+/* 吃碰杠胡自摸弹字：贴在名牌朝牌桌中间的一侧，只动画 transform/opacity，不接收点击。 */
 .call-pop {
   position: absolute; z-index: 1; pointer-events: none; white-space: nowrap;
   font: 900 clamp(48px, 15 * var(--vmin), 132px)/1 "LXGW WenKai Queyou", "Noto Serif SC", "Songti SC", serif; color: #ffd35c;
@@ -270,7 +270,7 @@ article .reveal .face.pick { margin-left: .3em }
 .place { display: flex; align-items: center; gap: .6em; margin: .6em 0; flex-wrap: wrap }
 .place span { margin-right: auto }
 .lobby button:disabled { opacity: .55 }
-.notice { position: fixed; top: 1em; left: 50%; transform: translateX(-50%); color: #ffcc95; z-index: 2 }
+.notice { position: fixed; top: 1em; left: 50%; transform: translateX(-50%); color: #ffcc95; z-index: 4 }
 .profiles > span, article [role=alert] { color: var(--accent) }
 .profile select { padding: .5em; font: inherit; color: #fff4d6; background: var(--panel-2); border: 1px solid var(--trim); border-radius: 6px }
 .overlay article { max-width: calc(95 * var(--vw)); max-height: calc(96 * var(--vh)); overflow-y: auto }

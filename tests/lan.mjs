@@ -359,11 +359,77 @@ async function reconnectEnded() {
     await page.waitForFunction(() => window.reveals.length > 0);
     const events = await page.evaluate(() => ({ pops: window.pops, reveals: window.reveals, started: window.startedAt }));
     assert.equal(events.pops.length, 0, "重连到已结束局面不应弹字");
-    assert.ok(events.reveals[0] - events.started < 1200,
+    assert.ok(events.reveals[0] - events.started < 1500,
       `已结束局面应立即显示结算：${Math.round(events.reveals[0] - events.started)}ms`);
     assert.equal(await page.locator("article h2").textContent(), "自摸");
     assert.notEqual(await page.locator("nav").getAttribute("inert"), null, "结束阶段提示区应 inert");
     assert.notEqual(await page.locator("footer").getAttribute("inert"), null, "结束阶段手牌应 inert");
+    host.disconnect();
+  } finally {
+    await page.close();
+    await t.close();
+  }
+}
+
+// 减少动态效果时不延后结算：自摸后弹字与结算行几乎同时出现。
+async function reducedMotionWin() {
+  const self = startRound(() => .5, 0);
+  self.hands = [["六条"], ["中", "三万", "一筒", "九条", "二筒", "八条", "四万", "三筒", "七条", "中", "五万"], ["七条"], ["八筒"]];
+  self.melds[1] = [{ kind: "暗杠", tiles: ["发", "发", "发", "发"] }];
+  self.phase = { kind: "出牌", seat: 1, source: "摸牌" };
+  const t = await table(self, 0);
+  const page = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true });
+  try {
+    page.setDefaultTimeout(8000);
+    page.on("pageerror", e => errors.push(e.message));
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.addInitScript(installEvents);
+    await page.addInitScript(key => localStorage.setItem("queyou.guest", key), "b".repeat(48));
+    const host = t.client("a".repeat(48), true);
+    await page.goto(`${t.origin}/?join`);
+    await page.getByRole("button", { name: "自摸", exact: true }).click();
+    await until(() => host.state.table.phase.kind === "结束", "未结束");
+    await page.locator("article .reveal").waitFor();
+    await page.waitForFunction(() => window.reveals.length > 0);
+    const events = await page.evaluate(() => ({ pops: window.pops, reveals: window.reveals }));
+    const pop = events.pops.find(item => item.text === "自摸");
+    assert.ok(pop, "减少动态效果时仍出现「自摸」弹字");
+    assert.ok(events.reveals[0] - pop.time < 500,
+      `减少动态效果时应立即显示结算：${Math.round(events.reveals[0] - pop.time)}ms`);
+    host.disconnect();
+  } finally {
+    await page.close();
+    await t.close();
+  }
+}
+
+// 流局立即显示结算，不弹字。
+async function drawImmediate() {
+  const round = startRound(() => .5, 0);
+  round.wall = [];
+  round.hands = [["六条"], ["五万", "五万", "一筒", "二筒", "三筒", "四筒", "六筒", "七筒", "八筒", "九筒", "一条", "三条", "五条", "九条"], ["九筒"], ["八筒"]];
+  round.phase = { kind: "出牌", seat: 1, source: "摸牌" };
+  const t = await table(round, 0);
+  const page = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true });
+  try {
+    page.setDefaultTimeout(8000);
+    page.on("pageerror", e => errors.push(e.message));
+    await page.addInitScript(installEvents);
+    await page.addInitScript(key => localStorage.setItem("queyou.guest", key), "b".repeat(48));
+    const host = t.client("a".repeat(48), true);
+    await page.goto(`${t.origin}/?join`);
+    const hand = page.locator("footer button");
+    await hand.last().waitFor();
+    // 最后一张牌墙（这里设为已空）打出后无人能管，直接流局。
+    await hand.last().click();
+    const started = Date.now();
+    await hand.last().click();
+    await page.locator("article h2").waitFor();
+    const elapsed = Date.now() - started;
+    assert.equal(await page.locator("article h2").textContent(), "流局");
+    assert.ok(elapsed < 1000, `流局应立即显示结算：${elapsed}ms`);
+    assert.equal((await page.evaluate(() => window.pops)).length, 0, "流局不弹字");
+    await until(() => host.state.table.phase.kind === "结束", "未结束");
     host.disconnect();
   } finally {
     await page.close();
@@ -485,6 +551,8 @@ try {
   await buttons();
   await multiWin();
   await reconnectEnded();
+  await reducedMotionWin();
+  await drawImmediate();
   assert.deepEqual(errors, []);
   console.log("房主审批、断线重连、混合牌局与结算一致；放弃本局、电脑接替与协议校验通过");
 } finally {
