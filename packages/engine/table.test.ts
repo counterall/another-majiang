@@ -36,6 +36,29 @@ test("暗杠不读牌名，补杠须等副露生效", () => {
   assert.deepEqual(publicCalls(pending, tableView(r, 0)), [{ seat: 2, phrase: "补杠" }]);
 });
 
+test("自己视角的暗杠报暗杠，明杠与跳过响应快照报明杠", () => {
+  // 自己（0 号座位）暗杠：旧视图是自己出牌，新视图是同一座位杠后出牌。
+  const self = startRound(() => .5);
+  const before = structuredClone(tableView(self, 0));
+  self.melds[0].push({ kind: "暗杠", tiles: ["东", "东", "东", "东"] });
+  self.phase = { kind: "出牌", seat: 0, source: "杠后" };
+  assert.deepEqual(publicCalls(before, tableView(self, 0)), [{ seat: 0, phrase: "暗杠" }]);
+  // 明杠：旧视图是别家出牌的响应窗口（tableView 去掉 replies），新视图是自己杠后出牌。
+  const claimed = startRound(() => .5);
+  claimed.phase = { kind: "响应", seat: 3, source: "出牌", tile: "五万", replies: {} };
+  const window = structuredClone(tableView(claimed, 0));
+  claimed.melds[0].push({ kind: "明杠", tiles: ["五万", "五万", "五万", "五万"] });
+  claimed.phase = { kind: "出牌", seat: 0, source: "杠后" };
+  assert.deepEqual(publicCalls(window, tableView(claimed, 0)), [{ seat: 0, phrase: "明杠" }]);
+  // 跳过响应快照（局域网连发 state 被合并渲染）：旧视图是别家出牌，新视图是吃碰者杠后出牌，仍报明杠。
+  const skipped = startRound(() => .5);
+  skipped.phase = { kind: "出牌", seat: 3, source: "摸牌" };
+  const old = structuredClone(tableView(skipped, 0));
+  skipped.melds[0].push({ kind: "明杠", tiles: ["五万", "五万", "五万", "五万"] });
+  skipped.phase = { kind: "出牌", seat: 0, source: "杠后" };
+  assert.deepEqual(publicCalls(old, tableView(skipped, 0)), [{ seat: 0, phrase: "明杠" }]);
+});
+
 test("联机座位只能看到自己手牌、公开牌与自己的响应选项", () => {
   const r = startRound(() => .5);
   r.phase = { kind: "响应", seat: 0, source: "出牌", tile: "白", replies: {} };

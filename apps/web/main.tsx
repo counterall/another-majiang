@@ -10,6 +10,7 @@ import { claimLost } from "../../packages/engine/calls.ts";
 import { bots as opponents, defaults, shuffleVoices, type Opponents, type Snapshot } from "../../packages/lan/protocol.ts";
 import { useVoice } from "./voice.ts";
 import { popDuration, useCallPop } from "./callPop.ts";
+import { statusText } from "./status.ts";
 import { Lan } from "./Lan.tsx";
 import { tiles, type Tile } from "../../packages/engine/tiles.ts";
 import { Face } from "./Face.tsx";
@@ -340,13 +341,7 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
     move(action);
     select(undefined);
   }
-  // 自己没有可选操作时，响应阶段与没人能抢时显示一致：出牌后轮到下家，补杠后仍是补杠者。
-  const shown = phase.kind === "响应" && !actions.length ?
-    phase.source === "补杠" ? phase.seat : seats[(phase.seat + 1) % 4] : undefined;
-  const status = phase.kind === "结束" ? phase.result :
-    shown !== undefined ? shown === me ? "轮到你出牌" : `${names[shown]}思考中…` :
-    phase.kind === "响应" ? `${names[phase.seat]}${phase.source} · ${phase.tile}` :
-    canDiscard ? "轮到你出牌" : `${names[phase.seat]}思考中…`;
+  const status = statusText(phase, me, names, actions.length > 0, canDiscard);
   return <main className={immersive ? "immersive" : ""}>
     <canvas className="scene" ref={canvas} aria-hidden="true"/>
     <div className="glyphs" hidden>{tiles.map(t => <Face key={t} tile={t}/>)}</div>
@@ -417,7 +412,7 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
         {phase.kind === "结束" ? <>
           <h2>{phase.result}</h2>
           {"winner" in phase && <p>{names[phase.winner]}胡牌</p>}
-          {"winners" in phase && <p>{names[phase.payer]}打出{phase.tile} · {phase.winners.map(s => names[s]).join("、")}胡牌</p>}
+          {"winners" in phase && <p>{names[phase.payer]}{phase.result === "抢杠胡" ? "补杠" : "打出"}{phase.tile} · {phase.winners.map(s => names[s]).join("、")}胡牌</p>}
           {/* 用 div 而不是 p，里面也不放 b：E2E 按 article p / article p b 读结算文字。 */}
           {round.reveal.map(w => <div key={w.seat} className="reveal">
             <span>{names[w.seat]}</span>
