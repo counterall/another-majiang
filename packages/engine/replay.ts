@@ -8,5 +8,6 @@ export type Game = Replay & {
   date: number;
   mode: "单机" | "联机";
   names: string[];
-  final: TableView;
+  // 旧记录没有 latest/reveal（PR 2 之前保存的），读取时按可选处理。
+  final: Omit<TableView, "latest" | "reveal"> & Partial<Pick<TableView, "latest" | "reveal">>;
 };

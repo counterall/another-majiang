@@ -141,6 +141,8 @@ export function createTable(canvas: HTMLCanvasElement, context: WebGL2RenderingC
   const back = box(.975, 1.317, .19, .059);
   // 黑金的金线：牌身与牌背之间的一圈，所有牌共用一个几何体。
   const line = box(.992, 1.336, .03, .075);
+  // 刚打出的牌（latest）下面垫的一圈金框：比牌身略大，压在牌底，材质随主题变色。
+  const halo = box(1.1, 1.44, .06, .1);
   let lined = false;
   const writing = document.createElement("canvas");
   writing.width = writing.height = 512;
@@ -314,7 +316,9 @@ export function createTable(canvas: HTMLCanvasElement, context: WebGL2RenderingC
         }
       }
       const river = [...round.rivers[s]];
-      if (round.phase.kind === "响应" && round.phase.seat === s) river.push(round.phase.tile);
+      // 只有出牌窗口的牌进牌河；补杠窗口的那张仍属于补杠者的副露。
+      if (round.phase.kind === "响应" && round.phase.source === "出牌" && round.phase.seat === s) river.push(round.phase.tile);
+      const latest = round.latest?.seat === s ? round.latest.index : -1;
       const columns = lateral ? 6 : tall ? 7 : 8;
       const size = Math.min(tall ? .88 : .77, (lateral || tall ? 4.55 : 3.08) / (1.36 * Math.ceil(river.length / columns)));
       river.forEach((tile, i) => {
@@ -323,6 +327,12 @@ export function createTable(canvas: HTMLCanvasElement, context: WebGL2RenderingC
         obj.scale.setScalar(size);
         obj.position.set((i % columns - (columns - 1) / 2) * size, .25 * size,
           (lateral ? 3.24 : 1.72) + (Math.floor(i / columns) + .5) * size * 1.36);
+        if (i === latest) {
+          // 牌平放时局部 z 轴朝上；金框贴在牌底（牌身与牌背合起来在 z ∈ [-.245, .245]），随牌一起按 size 缩放。
+          const rim = new T.Mesh(halo, gold);
+          rim.position.z = -.215;
+          obj.add(rim);
+        }
       });
     }
     // 正交近景对齐真实按钮，触控、键盘和读屏共用 DOM 命中区。

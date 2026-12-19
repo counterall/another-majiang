@@ -34,7 +34,7 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
   出牌 → 响应 → 结束）。`score.ts` 计番（上限 5）与零和结算 `settle`。
   庄家：`startRound(random, dealer)` 由庄家拿 14 张先行动，`nextDealer` 按「庄家胡牌连庄，否则下家坐庄」
   决定下一局；风位按座位固定（0 号座位为东），不随庄家轮换。`table.ts` 的 `tableView`
-  是玩家可见内容，`view.ts` 的 `botView` 是电脑与复盘的输入。`calls.ts` 比较前后两个视图得出报牌语音。
+  是玩家可见内容（含 `latest` 刚打出要加金边的牌、`reveal` 结算时亮出的胡牌者手牌），`view.ts` 的 `botView` 是电脑与复盘的输入。`calls.ts` 比较前后两个视图得出报牌语音。
 - `packages/ai/`：`bot.ts` 的 `decide(view, profile)`。`profile.ts` 定义难度 新手…大师 × 牌风及启发式评估。
   `efficiency.ts` 计算向听。`search.ts` 对隐藏手牌采样做蒙特卡洛推演（专家 64 / 大师 256 次）。
   `single.ts` 驱动单机流程。
@@ -53,7 +53,7 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
 - **`packages/engine` 和 `packages/ai` 不得使用 DOM 或 Node API。** 它们会在浏览器、Web Worker、
   Node 和 `worker_threads` 中运行。（`arena.ts`/`simulate.ts` 中 `import.meta.main` 块内的命令行入口除外。）
 - **隐藏信息。** 玩家只拿到 `tableView`，电脑只拿到 `botView`。两者都隐藏他家手牌和暗杠（为 `null`），
-  `tableView` 还会去掉响应阶段的 `replies`。电脑不得读取真实牌墙；`search.ts` 只对未见牌采样。
+  `tableView` 还会去掉响应阶段的 `replies`；`reveal` 只在结束时列出胡牌者（含其暗杠），没胡的人始终不公开。电脑不得读取真实牌墙；`search.ts` 只对未见牌采样。
 - **确定性。** 只有 `startRound`/`deal` 接收注入的 `random`。电脑对同一视图的决策是确定的
   （推演用视图的哈希作种子）。`thinkingDelay` 和 `shuffleVoices` 有意使用 `crypto`。
 - **高难度电脑（`usesSearch`：专家/大师）在 worker 中运行。** 失败时服务器降级为困难并发送提示；
@@ -85,7 +85,7 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
   - `.queyou/table.json`：整个局域网房间，包括进行中的 `Round`，服务器启动时原样读回。
     新增字段须在读回后补默认值（如 `room.dealer ??= 0`）。
   - IndexedDB `queyou-history` v1（store `games`，索引 `date`，保留最近 100 局）。记录中每一步存有
-    `botView` 和动作，整局另存最终的 `TableView`（`final`），结构变化会使已保存对局无法复盘。需提升数据库版本并在 `upgrade` 中处理。
+    `botView` 和动作，整局另存最终的 `TableView`（`final`），结构变化会使已保存对局无法复盘（只增可选字段时例外，如 `final` 的 `latest`/`reveal`，旧记录没有）。需提升数据库版本并在 `upgrade` 中处理。
   - localStorage `queyou.look.v1`（外观，`{ theme, tiles }`，两项分别校验，无效项回到默认）。
   - localStorage `queyou.opponents.v1`：结构变化时提升后缀。`queyou.host`/`queyou.guest` 是服务器会校验的
     48 位十六进制身份密钥，保持格式不变。

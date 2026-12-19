@@ -69,14 +69,29 @@ function loadProfiles() {
   }
 }
 
-function River({ river }: { river: Tile[] }) {
+// 提示区按钮里画的牌：吃为顺子三张，碰 3 张，杠 4 张，胡为窗口牌，自摸为摸到的牌（手牌末尾），过不画。
+function actionTiles(a: Action, round: TableView): Tile[] {
+  const { phase } = round;
+  const offered = phase.kind === "响应" ? phase.tile : undefined;
+  switch (a.kind) {
+    case "吃": return sequence(a.tile);
+    case "碰": return offered ? [offered, offered, offered] : [];
+    case "明杠": return offered ? [offered, offered, offered, offered] : [];
+    case "暗杠": case "补杠": return [a.tile, a.tile, a.tile, a.tile];
+    case "胡": return offered ? [offered] : [];
+    case "自摸": return round.hand.slice(-1);
+    default: return [];
+  }
+}
+
+function River({ river, latest }: { river: Tile[]; latest?: number }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = ref.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [river.length]);
   return <div ref={ref} className="river">
-    {river.map((t, i) => <Face key={i} tile={t}/>)}
+    {river.map((t, i) => <Face key={i} tile={t} className={i === latest ? "latest" : undefined}/>)}
   </div>;
 }
 
@@ -352,7 +367,8 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
         </div>
         {/* 响应窗口中的牌已公开，与 3D 牌桌一样画进出牌者的牌河（状态栏不再总是显示它）。 */}
         <River river={phase.kind === "响应" && phase.source === "出牌" && phase.seat === s ?
-          [...round.rivers[s], phase.tile] : round.rivers[s]}/>
+          [...round.rivers[s], phase.tile] : round.rivers[s]}
+          latest={round.latest?.seat === s ? round.latest.index : undefined}/>
       </div>)}
     </section>
     <nav inert={paused}>
@@ -361,10 +377,13 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
         <button className="gold" onClick={() => submit({ kind: "出牌", tile: hand[selected] })}>
           打出 {hand[selected]}
         </button>)}
-      {actions.filter(a => a.kind !== "出牌").map((a, i) =>
-        <button key={i} className={a.kind === "过" ? "" : "gold"} onClick={() => submit(a)}>
-          {a.kind} {a.kind === "吃" ? sequence(a.tile).join("") : "tile" in a ? a.tile : ""}
-        </button>)}
+      {actions.filter(a => a.kind !== "出牌").map((a, i) => {
+        const label = a.kind === "吃" ? `吃 ${sequence(a.tile).join("")}` : "tile" in a ? `${a.kind} ${a.tile}` : a.kind;
+        return <button key={i} className={a.kind === "过" ? "" : "gold"} aria-label={label} onClick={() => submit(a)}>
+          {a.kind}{actionTiles(a, round).map((t, j) =>
+            <Face key={j} tile={t} hidden className={a.kind === "吃" && phase.kind === "响应" && t === phase.tile ? "pick" : undefined}/>)}
+        </button>;
+      })}
     </nav>
     <footer inert={paused}>
       {immersive && round.melds[me].map((group, i) => <span className="fixed" key={`fixed${i}`}>
@@ -383,6 +402,14 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
           <h2>{phase.result}</h2>
           {"winner" in phase && <p>{names[phase.winner]}胡牌</p>}
           {"winners" in phase && <p>{names[phase.payer]}打出{phase.tile} · {phase.winners.map(s => names[s]).join("、")}胡牌</p>}
+          {/* 用 div 而不是 p，里面也不放 b：E2E 按 article p / article p b 读结算文字。 */}
+          {round.reveal.map(w => <div key={w.seat} className="reveal">
+            <span>{names[w.seat]}</span>
+            {w.melds.map((m, i) => <span className="group" key={i}>{m.map((t, j) => <Face tile={t} key={j}/>)}</span>)}
+            <span className="group">{w.hand.toSorted((a, b) => tiles.indexOf(a) - tiles.indexOf(b)).map((t, j) =>
+              <Face tile={t} key={j}/>)}</span>
+            <Face tile={w.tile} className="pick"/>
+          </div>)}
           {seats.map(s => <p key={s}>{winds[s]} · {playerName(s)} <b>{score(round.scores[s])} 分</b></p>)}
           {saved === "失败" && <p role="alert">战绩保存失败，请检查本地存储空间。</p>}
           <History current={replay?.id === saved ? saved : undefined}/>

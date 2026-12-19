@@ -77,10 +77,11 @@ function Sticks({ n }: { n: number }) {
     </g>);
 }
 
-export function Face({ tile }: { tile: Tile }) {
+// hidden：按钮里的小牌面，由按钮的 aria-label 读出，牌面本身对读屏隐藏。
+export function Face({ tile, className, hidden }: { tile: Tile; className?: string; hidden?: boolean }) {
   const i = tiles.indexOf(tile);
   const n = i % 9 + 1;
-  return <span className="face" title={tile} aria-label={tile}>
+  return <span className={className ? `face ${className}` : "face"} {...hidden ? { "aria-hidden": true } : { title: tile, "aria-label": tile }}>
     <svg viewBox="0 0 64 86" aria-hidden="true">
       {i < 9 || i >= 27 ? <Lettering tile={tile} index={i}/> :
         i < 18 ? <Circles n={n}/> : <Sticks n={n}/>}

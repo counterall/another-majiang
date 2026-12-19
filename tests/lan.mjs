@@ -24,7 +24,7 @@ async function table(round, dealer) {
     socket.on("notice", message => socket.notices.push(message));
     return socket;
   };
-  return { directory, client, close: async () => { await server.io.close(); rmSync(directory, { recursive: true }); } };
+  return { directory, origin, client, close: async () => { await server.io.close(); rmSync(directory, { recursive: true }); } };
 }
 async function until(check, message) {
   for (let i = 0; i < 250; i++) {
@@ -102,6 +102,139 @@ async function protocol() {
   } finally {
     await ended.close();
   }
+}
+
+// 结算亮牌：3 号座位打出五万，客人「老周」（1 号座位）听二万/五万点炮胡；房主和电脑都不能响应。
+// 结束前快照里 reveal 为空；结束后只亮出胡牌者，没胡的人的手牌不出现在客人收到的任何快照里。
+async function reveal() {
+  const waiting = ["三万", "四万", "一筒", "二筒", "三筒", "四筒", "五筒", "六筒", "七条", "八条", "九条", "中", "中"];
+  const round = startRound(() => .5, 0);
+  round.hands = [["六条", "白"], [...waiting], ["七万"], ["八筒"]];
+  round.phase = { kind: "响应", seat: 3, tile: "五万", source: "出牌", replies: {} };
+  const t = await table(round, 0);
+  const page = await browser.newPage({ viewport: { width: 844, height: 390 } });
+  try {
+    page.setDefaultTimeout(8000);
+    page.on("pageerror", e => errors.push(e.message));
+    const frames = [];
+    // Firefox 的 Playwright 按 latin1 交出文本帧：两种解码都收下，查找时任一命中即算。
+    page.on("websocket", ws => ws.on("framereceived", ({ payload }) => {
+      const text = String(payload);
+      frames.push(text, Buffer.from(text, "latin1").toString("utf8"));
+    }));
+    await page.addInitScript(key => localStorage.setItem("queyou.guest", key), "b".repeat(48));
+    const host = t.client("a".repeat(48), true);
+    await page.goto(`${t.origin}/?join`);
+    await until(() => host.state?.table && !host.state.missing.length, "未进入对局");
+    assert.deepEqual(host.state.table.reveal, []);
+    assert.deepEqual(host.state.table.latest, { seat: 3, index: 0 });
+    // 提示区按钮画出胡的那张；读屏名是精确文字，牌面对读屏隐藏。
+    const win = page.getByRole("button", { name: "胡", exact: true });
+    await win.waitFor();
+    assert.deepEqual(await win.locator(".face").evaluateAll(faces =>
+      faces.map(f => [f.getAttribute("aria-hidden"), f.className])), [["true", "face"]]);
+    assert.equal(await page.getByRole("button", { name: "过", exact: true }).locator(".face").count(), 0);
+    await win.click();
+    await until(() => host.state.table.phase.kind === "结束", "未结束");
+    assert.deepEqual(host.state.table.reveal, [{ seat: 1, melds: [], hand: waiting, tile: "五万" }]);
+    assert.equal(host.state.table.latest, null);
+    const row = page.locator("article .reveal");
+    await row.waitFor();
+    assert.equal(await row.count(), 1);
+    assert.equal(await row.locator("span").first().textContent(), "老周");
+    assert.deepEqual(await row.locator(".face").evaluateAll(faces => faces.map(f => f.ariaLabel)), [...waiting, "五万"]);
+    assert.equal(await row.locator(".face.pick").getAttribute("aria-label"), "五万");
+    assert.ok(frames.some(f => f.includes("五万")), "应收到快照");
+    for (const tile of ["六条", "白", "七万", "八筒"]) {
+      assert.ok(!frames.some(f => f.includes(tile)), `客人快照不应出现没胡的人的手牌：${tile}`);
+    }
+    host.disconnect();
+  } finally {
+    await page.close();
+    await t.close();
+  }
+}
+
+// 提示区按钮的牌面：用摆好的局面让客人（1 号座位）同时拿到吃三种、碰、明杠，再分别摆暗杠/补杠和自摸。
+// 读屏名是精确的旧文字，牌面张数和吃牌的金框位置都按动作区分；自摸后结算行亮出暗杠、排好序的手牌和胡牌张。
+async function buttons() {
+  const faces = button => button.locator(".face").evaluateAll(items =>
+    items.map(f => [f.getAttribute("aria-hidden"), f.className]));
+  const open = async (round, check) => {
+    const t = await table(round, 0);
+    const page = await browser.newPage({ viewport: { width: 844, height: 390 } });
+    try {
+      page.setDefaultTimeout(8000);
+      page.on("pageerror", e => errors.push(e.message));
+      await page.addInitScript(key => localStorage.setItem("queyou.guest", key), "b".repeat(48));
+      const host = t.client("a".repeat(48), true);
+      await page.goto(`${t.origin}/?join`);
+      await until(() => host.state?.table && !host.state.missing.length, "未进入对局");
+      await page.locator("nav button").first().waitFor();
+      await check(page, host);
+      host.disconnect();
+    } finally {
+      await page.close();
+      await t.close();
+    }
+  };
+  const labels = page => page.locator("nav button").evaluateAll(items => items.map(b => b.getAttribute("aria-label")));
+
+  // 房主打出五万：客人可吃（三种）、碰、明杠。
+  const response = startRound(() => .5, 0);
+  response.hands = [["六条", "白"], ["三万", "四万", "五万", "五万", "五万", "六万", "七万", "一筒", "二筒", "三筒", "中", "东", "西"], ["七条"], ["八筒"]];
+  response.phase = { kind: "响应", seat: 0, tile: "五万", source: "出牌", replies: {} };
+  await open(response, async page => {
+    assert.deepEqual(await labels(page), ["碰", "明杠", "吃 三万四万五万", "吃 四万五万六万", "吃 五万六万七万", "过"]);
+    const named = name => page.getByRole("button", { name, exact: true });
+    const pick = (i, n) => Array.from({ length: n }, (_, j) => ["true", j === i ? "face pick" : "face"]);
+    assert.deepEqual(await faces(named("碰")), pick(-1, 3));
+    assert.deepEqual(await faces(named("明杠")), pick(-1, 4));
+    assert.deepEqual(await faces(named("吃 三万四万五万")), pick(2, 3));
+    assert.deepEqual(await faces(named("吃 四万五万六万")), pick(1, 3));
+    assert.deepEqual(await faces(named("吃 五万六万七万")), pick(0, 3));
+    assert.equal(await named("过").locator(".face").count(), 0);
+    // 按钮显示的文字只有动作名，牌面靠 aria-label 读出。
+    assert.equal(await named("吃 四万五万六万").textContent(), "吃");
+    // 窗口牌画进房主的牌河并加金边，全桌只有这一张。
+    assert.deepEqual(await page.locator(".river .face.latest").evaluateAll(items => items.map(f => f.ariaLabel)), ["五万"]);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
+      document.documentElement.scrollHeight <= innerHeight), "提示区按钮不应产生滚动溢出");
+  });
+
+  // 客人摸牌后可暗杠东、补杠发（已碰）；上家（房主）牌河为空，没有金边。
+  const kongs = startRound(() => .5, 0);
+  kongs.hands = [["六条"], ["东", "东", "东", "东", "发", "三万", "四万", "五万", "一筒", "二筒", "三筒"], ["七条"], ["八筒"]];
+  kongs.melds[1] = [{ kind: "碰", tiles: ["发", "发", "发"] }];
+  kongs.phase = { kind: "出牌", seat: 1, source: "摸牌" };
+  await open(kongs, async page => {
+    assert.deepEqual(await labels(page), ["暗杠 东", "补杠 发"]);
+    assert.deepEqual(await faces(page.getByRole("button", { name: "暗杠 东", exact: true })), Array(4).fill(["true", "face"]));
+    assert.deepEqual(await faces(page.getByRole("button", { name: "补杠 发", exact: true })), Array(4).fill(["true", "face"]));
+    assert.deepEqual(await page.getByRole("button", { name: "暗杠 东", exact: true }).locator(".face")
+      .evaluateAll(items => items.map(f => f.querySelector("svg") !== null)), [true, true, true, true]);
+    assert.equal(await page.locator(".river .face.latest").count(), 0);
+  });
+
+  // 自摸：手牌未排序，摸到的五万在末尾；结算行亮出暗杠（房主视图里它仍是 null）、排好序的手牌和加金框的五万。
+  const self = startRound(() => .5, 0);
+  self.hands = [["六条"], ["中", "三万", "一筒", "九条", "二筒", "八条", "四万", "三筒", "七条", "中", "五万"], ["七条"], ["八筒"]];
+  self.melds[1] = [{ kind: "暗杠", tiles: ["发", "发", "发", "发"] }];
+  self.phase = { kind: "出牌", seat: 1, source: "摸牌" };
+  await open(self, async (page, host) => {
+    const win = page.getByRole("button", { name: "自摸", exact: true });
+    assert.deepEqual(await faces(win), [["true", "face"]]);
+    assert.equal(await win.locator(".face").getAttribute("aria-hidden"), "true");
+    await win.click();
+    await until(() => host.state.table.phase.kind === "结束", "未结束");
+    assert.equal(host.state.table.melds[1][0], null);
+    const row = page.locator("article .reveal");
+    await row.waitFor();
+    assert.equal(await row.count(), 1);
+    assert.deepEqual(await row.locator(".face").evaluateAll(items => items.map(f => f.ariaLabel)), [
+      "发", "发", "发", "发", "三万", "四万", "一筒", "二筒", "三筒", "七条", "八条", "九条", "中", "中", "五万"]);
+    assert.deepEqual(await row.locator(".face.pick").evaluateAll(items => items.map(f => f.ariaLabel)), ["五万"]);
+  });
 }
 
 const directory = mkdtempSync("dist-lan-test-");
@@ -214,6 +347,9 @@ try {
   assert.equal(await host.locator(".notice").count(), 0);
   assert.deepEqual(errors, []);
   await protocol();
+  await reveal();
+  await buttons();
+  assert.deepEqual(errors, []);
   console.log("房主审批、断线重连、混合牌局与结算一致；放弃本局、电脑接替与协议校验通过");
 } finally {
   await browser.close();

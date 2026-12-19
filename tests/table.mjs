@@ -48,6 +48,30 @@ const brightness = async (page, box) => {
     return sum / (pixels.length / 4);
   }, `data:image/png;base64,${png}`);
 };
+// 提示区按钮：读屏名是精确文字（无结尾空格），按钮里的牌面对读屏隐藏，张数按动作区分。
+const faceCounts = { 吃: 3, 碰: 3, 明杠: 4, 暗杠: 4, 补杠: 4, 胡: 1, 自摸: 1, 过: 0 };
+let navChecked = 0;
+async function checkNav(page) {
+  const buttons = await page.locator("nav button").evaluateAll(items => items.map(b => ({
+    label: b.getAttribute("aria-label"), text: b.textContent, faces: b.querySelectorAll(".face").length,
+    hidden: [...b.querySelectorAll(".face")].every(f => f.getAttribute("aria-hidden") === "true" && !f.title),
+    // 牌面要真的画出来：3D 模式的提示区样式曾把按钮里的牌面也当作状态胶囊处理。
+    shown: [...b.querySelectorAll(".face")].every(f => f.checkVisibility() && f.offsetWidth > 4),
+    picks: b.querySelectorAll(".face.pick").length,
+  })));
+  for (const b of buttons) {
+    if (b.text.startsWith("打出")) continue;
+    const kind = b.text;
+    assert.ok(kind in faceCounts, `未知动作按钮：${JSON.stringify(b)}`);
+    assert.equal(b.faces, faceCounts[kind], `${kind} 按钮的牌面张数`);
+    assert.ok(b.hidden, "按钮里的牌面应对读屏隐藏");
+    assert.ok(b.shown, `${kind} 按钮里的牌面应可见`);
+    assert.equal(b.label, b.label.trim());
+    assert.ok(b.label === kind || b.label.startsWith(`${kind} `), `读屏名：${b.label}`);
+    assert.equal(b.picks, kind === "吃" ? 1 : 0);
+    navChecked++;
+  }
+}
 const lookOf = page => page.locator("html").evaluate(html => [html.dataset.theme, html.dataset.tiles,
   getComputedStyle(html).getPropertyValue("--felt-1").trim(), document.querySelector("meta[name=theme-color]").content]);
 try {
@@ -189,6 +213,7 @@ try {
         await page.locator(".s1 .active").waitFor({ state: "hidden" });
       }
       if (await page.getByRole("dialog").isVisible()) break;
+      await checkNav(page);
       if (await hand.last().isEnabled()) {
         await press(hand.last());
         await press(hand.last());
@@ -228,6 +253,13 @@ try {
     const result = await page.locator("article h2").textContent();
     const winners = result === "流局" ? "" : (await page.locator("article p").first().textContent()).split(" · ").at(-1);
     const kept = winners.includes("你");
+    // 结算亮牌：每位胡牌者一行，胡牌张加金框；流局不亮牌。仍不出现滚动溢出，「再来一局」可点到。
+    const rows = page.locator("article .reveal");
+    assert.equal(await rows.count(), winners ? winners.replace(/胡牌$/, "").split("、").length : 0);
+    for (const row of await rows.all()) assert.equal(await row.locator(".face.pick").count(), 1);
+    assert.ok(await page.evaluate(fits), "结算弹窗不应产生滚动溢出");
+    await page.getByText("再来一局").scrollIntoViewIfNeeded();
+    assert.ok(await page.getByText("再来一局").isVisible());
     await press(page.getByText("复盘本局"));
     await page.getByText(/教练建议：/).waitFor();
     // 复盘页保留余牌张数。
@@ -255,6 +287,7 @@ try {
     console.log(`${width}×${height} ${touch ? "触屏" : "鼠标"}：结算及再开局通过`);
     await page.close();
   }
+  assert.ok(navChecked > 0, "固定种子应出现提示区动作按钮");
   // WebGL 不可用时回退到二维牌桌：主题、牌型和吉祥话也要生效。
   // 390×844 触屏会旋转；同尺寸的鼠标窗口（拉窄的桌面浏览器）仍用竖屏布局。
   for (const [width, height, touch] of [[1366, 768, false], [390, 844, true], [390, 844, false]]) {
@@ -320,6 +353,11 @@ try {
     // 同一局内吉祥话不变。
     await hand.last().click();
     assert.equal(await hand.count(), 13);
+    // 刚打出的牌在二维牌河里加金边，全桌只有这一张（3D 模式下二维牌河隐藏，只在这里断言）。
+    // 这里的时钟仍在走，电脑可能已经把它吃碰走：那时牌河里没有这张，也没有金边。
+    const discards = await page.locator(".s0 .river .face").evaluateAll(faces => faces.map(f => f.className));
+    assert.equal(await page.locator(".river .face.latest").count(), discards.length);
+    if (discards.length) assert.deepEqual(discards, ["face latest"]);
     await page.clock.runFor(4000);
     assert.equal(await blessing.textContent(), text);
     assert.ok(await page.evaluate(fits));
