@@ -43,6 +43,25 @@ test("字一色按 3 番，与碰碰胡、七对、抢杠胡或杠上开花叠�
   assert.equal(countFan(allPairs, "自摸"), 5);
   assert.equal(countFan(allPairs, "抢杠胡"), 5);
   assert.equal(countFan(allPairs, "杠上开花"), 5);
+  assert.deepEqual(settle({ kind: "自摸", winner: allPairs }), [-32, -32, 96, -32]);
+  // 有副露的字一色也按 3 番，并与碰碰胡叠加。
+  const melded = {
+    seat: 3,
+    melds: [{ kind: "碰", tiles: ["东", "东", "东"] }],
+    hand: ["南", "南", "南", "西", "西", "西", "北", "北", "北", "中", "中"],
+  } as const;
+  assert.equal(countFan(melded, "自摸"), 4);
+  assert.equal(countFan(melded, "点炮"), 4);
+  assert.equal(countFan(melded, "抢杠胡"), 5);
+  assert.deepEqual(settle({ kind: "点炮", payer: 0, winners: [melded] }), [-16, 0, 0, 16]);
+  // 杠副露同样计入字牌花色；杠上开花再加一番，封顶 5 番。
+  const konged = {
+    seat: 3,
+    melds: [{ kind: "明杠", tiles: ["东", "东", "东", "东"] }],
+    hand: melded.hand,
+  } as const;
+  assert.equal(countFan(konged, "自摸"), 4);
+  assert.equal(countFan(konged, "杠上开花"), 5);
 });
 
 test("清一色 3 番、混一色 1 番不变", () => {

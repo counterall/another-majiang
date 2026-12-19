@@ -13,6 +13,14 @@ test("补杠等待抢杠时只改补杠者自己的状态文字", () => {
   assert.equal(statusText(phase, 2, names, false, false), "房主思考中…");
   // 能抢的座位有胡/过按钮，显示通用响应行。
   assert.equal(statusText(phase, 3, names, true, false), "房主补杠 · 五万");
+  // 补杠者不是 0 号座位时同样显示补杠者自己的名字。
+  const other = { kind: "响应", seat: 2, source: "补杠", tile: "三筒" } as const;
+  assert.equal(statusText(other, 2, names, false, false), "阿晴补杠 · 三筒");
+  assert.equal(statusText(other, 0, names, false, false), "阿晴思考中…");
+  assert.equal(statusText(other, 1, names, true, false), "阿晴补杠 · 三筒");
+  // 单机模式自己的名字是「你」。
+  const single = ["你", "小林", "老周", "阿晴"];
+  assert.equal(statusText(phase, 0, single, false, false), "你补杠 · 五万");
 });
 
 test("出牌响应、出牌、摸牌与结束状态保持不变", () => {

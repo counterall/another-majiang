@@ -536,6 +536,14 @@ async function robKongWindow() {
     assert.deepEqual(await labels(bystander), [], "不能抢的客人不应有按钮");
     await robber.locator("nav button").first().waitFor();
     assert.deepEqual(await labels(robber), ["胡", "过"]);
+    assert.equal(await status(robber), "房主补杠 · 五万", "能抢的客人应看到通用响应行");
+    // 真实抢杠胡：点胡后按引擎结算为抢杠胡，结算行写「补杠」而不是「打出」。
+    await robber.getByRole("button", { name: "胡", exact: true }).click();
+    for (const page of [robber, host]) {
+      await page.locator("article h2").waitFor();
+      assert.equal(await page.locator("article h2").textContent(), "抢杠胡");
+      assert.equal(await page.locator("article p").first().textContent(), "房主补杠五万 · 阿晴胡牌");
+    }
   } finally {
     for (const page of pages) await page.close();
     await t.close();
