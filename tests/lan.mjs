@@ -37,7 +37,11 @@ const installEvents = () => {
     for (const r of records) for (const node of r.addedNodes) {
       if (!(node instanceof Element)) continue;
       if (node.matches(".call-pop"))
-        window.pops.push({ text: node.textContent, seat: node.closest(".seat").className.match(/s\d/)[0], time: performance.now() });
+        window.pops.push({
+          text: node.textContent, seat: node.closest(".seat").className.match(/s\d/)[0], time: performance.now(),
+          overlay: !!document.querySelector(".overlay"),
+          inert: ["nav", "footer"].every(selector => document.querySelector(selector)?.hasAttribute("inert")),
+        });
       for (const row of node.matches(".reveal") ? [node] : [...node.querySelectorAll(".reveal")])
         window.reveals.push(performance.now());
     }
@@ -203,6 +207,8 @@ async function buttons() {
     const layout = await page.evaluate(() => {
       const rect = el => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
       const footer = document.querySelector("footer");
+      const nav = document.querySelector("nav");
+      const style = getComputedStyle(nav);
       return {
         buttons: [...document.querySelectorAll("nav button")].map(b => {
           const r = rect(b);
@@ -210,17 +216,35 @@ async function buttons() {
             hit: document.elementFromPoint((r.l + r.r) / 2, (r.t + r.b) / 2)?.closest("nav button") === b };
         }),
         badges: [...document.querySelectorAll(".badge")].map(rect), footer: footer && rect(footer),
+        nav: { ...rect(nav), paddingLeft: parseFloat(style.paddingLeft), paddingRight: parseFloat(style.paddingRight),
+          flexWrap: style.flexWrap, overflowX: style.overflowX,
+          scrollWidth: nav.scrollWidth, clientWidth: nav.clientWidth, scrollHeight: nav.scrollHeight, clientHeight: nav.clientHeight },
+        immersive: !!document.querySelector(".immersive"),
         width: innerWidth, height: innerHeight,
         fits: document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight,
       };
     });
     assert.ok(layout.fits, `${message}：不应产生滚动溢出`);
+    const scrolls = layout.nav.overflowX === "auto" && layout.nav.scrollWidth > layout.nav.clientWidth + 1;
+    if (!layout.immersive) {
+      assert.equal(layout.nav.flexWrap, "wrap", `${message}：二维提示区应换行`);
+      assert.notEqual(layout.nav.overflowX, "auto", `${message}：二维提示区不应横向滚动`);
+    } else if (layout.width > layout.height) {
+      assert.equal(layout.nav.flexWrap, "wrap", `${message}：3D 横屏提示区应换行`);
+      assert.ok(Math.abs(layout.nav.paddingLeft - layout.width * .13) <= 1 &&
+        Math.abs(layout.nav.paddingRight - layout.width * .13) <= 1,
+        `${message}：3D 横屏提示区左右应各留 13% 边距：${JSON.stringify(layout.nav)}`);
+    }
+    assert.ok(layout.nav.scrollHeight <= layout.nav.clientHeight + 1, `${message}：提示区不应被裁掉`);
     const overlap = (a, b) => a.l < b.r - .5 && b.l < a.r - .5 && a.t < b.b - .5 && b.t < a.b - .5;
     for (const b of layout.buttons) {
       assert.ok(b.visible, `${message}：${b.label} 应可见`);
       assert.ok(b.hit, `${message}：${b.label} 应可点中`);
       assert.ok(b.l >= -.5 && b.t >= -.5 && b.r <= layout.width + .5 && b.b <= layout.height + .5,
         `${message}：${b.label} 应在视口内`);
+      assert.ok(b.t >= layout.nav.t - .5 && b.b <= layout.nav.b + .5, `${message}：${b.label} 应落在提示区高度内`);
+      if (!scrolls) assert.ok(b.l >= layout.nav.l + layout.nav.paddingLeft - .5 &&
+        b.r <= layout.nav.r - layout.nav.paddingRight + .5, `${message}：${b.label} 应在提示区内容范围内`);
       for (const badge of layout.badges) assert.ok(!overlap(b, badge), `${message}：${b.label} 不应压住名牌`);
       if (layout.footer) assert.ok(!overlap(b, layout.footer), `${message}：${b.label} 不应压住手牌`);
     }
@@ -285,8 +309,11 @@ async function buttons() {
     const events = await page.evaluate(() => ({ pops: window.pops, reveals: window.reveals }));
     const selfPop = events.pops.find(pop => pop.text === "自摸");
     assert.ok(selfPop, "自摸后应先出现「自摸」弹字");
-    assert.ok(events.reveals[0] - selfPop.time >= 1000,
-      `结算行应比「自摸」弹字晚约 1 秒以上：${Math.round(events.reveals[0] - selfPop.time)}ms`);
+    assert.equal(selfPop.overlay, false, "「自摸」弹字出现时结算弹窗应延后");
+    assert.equal(selfPop.inert, true, "结束阶段提示区与手牌应立刻 inert");
+    const delay = events.reveals[0] - selfPop.time;
+    assert.ok(delay >= 1400 && delay <= 3000,
+      `结算行应比「自摸」弹字晚约 1.6 秒：${Math.round(delay)}ms`);
     assert.equal(await row.count(), 1);
     assert.deepEqual(await row.locator(".face").evaluateAll(items => items.map(f => f.ariaLabel)), [
       "发", "发", "发", "发", "三万", "四万", "一筒", "二筒", "三筒", "七条", "八条", "九条", "中", "中", "五万"]);
@@ -331,9 +358,12 @@ async function multiWin() {
       assert.equal(new Set(events.pops.map(pop => pop.seat)).size, 2, "两个「胡」应属于不同座位");
       assert.ok(Math.max(...events.pops.map(pop => pop.time)) - Math.min(...events.pops.map(pop => pop.time)) < 200,
         "一炮多响应同时弹出两个「胡」");
+      assert.ok(events.pops.every(pop => !pop.overlay && pop.inert),
+        "一炮多响应先弹字，提示区与手牌 inert，结算延后");
       assert.equal(await page.locator("article .reveal").count(), 2);
-      assert.ok(events.reveals[0] - Math.max(...events.pops.map(pop => pop.time)) >= 1000,
-        "一炮多响的结算也应等弹字播完");
+      const delay = events.reveals[0] - Math.max(...events.pops.map(pop => pop.time));
+      assert.ok(delay >= 1400 && delay <= 3000,
+        `一炮多响的结算也应等弹字播完（约 1.6 秒）：${Math.round(delay)}ms`);
     }
     host.disconnect();
   } finally {
@@ -394,6 +424,8 @@ async function reducedMotionWin() {
     const events = await page.evaluate(() => ({ pops: window.pops, reveals: window.reveals }));
     const pop = events.pops.find(item => item.text === "自摸");
     assert.ok(pop, "减少动态效果时仍出现「自摸」弹字");
+    assert.equal(pop.overlay, true, "减少动态效果时弹字出现时结算弹窗已同时显示");
+    assert.equal(pop.inert, true, "结束阶段提示区与手牌应立刻 inert");
     assert.ok(events.reveals[0] - pop.time < 500,
       `减少动态效果时应立即显示结算：${Math.round(events.reveals[0] - pop.time)}ms`);
     host.disconnect();
@@ -429,6 +461,8 @@ async function drawImmediate() {
     assert.equal(await page.locator("article h2").textContent(), "流局");
     assert.ok(elapsed < 1000, `流局应立即显示结算：${elapsed}ms`);
     assert.equal((await page.evaluate(() => window.pops)).length, 0, "流局不弹字");
+    assert.notEqual(await page.locator("nav").getAttribute("inert"), null, "流局结束阶段提示区应 inert");
+    assert.notEqual(await page.locator("footer").getAttribute("inert"), null, "流局结束阶段手牌应 inert");
     await until(() => host.state.table.phase.kind === "结束", "未结束");
     host.disconnect();
   } finally {

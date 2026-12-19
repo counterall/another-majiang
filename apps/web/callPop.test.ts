@@ -46,3 +46,15 @@ test("流局与无明显变化时不弹字", () => {
   const ended = view({ kind: "结束", result: "自摸", winner: 1 });
   assert.deepEqual(popCalls(ended, view({ kind: "结束", result: "自摸", winner: 1 })), []);
 });
+
+test("普通出牌进牌河不弹字，上一局已结束时再结束也不弹字", () => {
+  // publicCalls 对出牌会返回牌名（用于报牌语音），牌名不在弹字表中。
+  const before = playing();
+  const after = view({ kind: "出牌", seat: 1, source: "摸牌" });
+  after.rivers[0] = ["五万"];
+  assert.deepEqual(popCalls(before, after), []);
+  // 重连或换局后拿到另一个已结束的视图：之前已经结束，不重复弹字。
+  const ended = view({ kind: "结束", result: "自摸", winner: 1 });
+  const other = view({ kind: "结束", result: "点炮", payer: 2, winners: [0, 3], tile: "五万" });
+  assert.deepEqual(popCalls(ended, other), []);
+});
