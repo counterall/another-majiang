@@ -91,6 +91,7 @@ async function checkNav(page) {
     const status = document.querySelector("nav > span[aria-live]");
     return {
       immersive: !!document.querySelector(".immersive"),
+      hint: !!document.querySelector("nav > span:not([aria-live])"),
       status: status && { width: status.offsetWidth, height: status.offsetHeight, clip: getComputedStyle(status).clipPath },
       buttons: [...document.querySelectorAll("nav button")].map(rect),
       badges: [...document.querySelectorAll(".badge")].map(rect),
@@ -101,8 +102,8 @@ async function checkNav(page) {
     };
   });
   assert.ok(layout.fits, "提示区按钮不应产生滚动溢出");
-  if (layout.immersive && buttons.some(b => !b.text.startsWith("打出"))) {
-    // 3D 出现动作按钮时，状态文字只剩读屏可读（1px 裁剪），不占行。
+  if (layout.immersive && !layout.hint && buttons.some(b => !b.text.startsWith("打出"))) {
+    // 3D 响应/吃碰后出现动作按钮时（未在选牌提示状态），状态文字只剩读屏可读（1px 裁剪），不占行。
     assert.ok(layout.status && layout.status.width <= 1 && layout.status.height <= 1 &&
       layout.status.clip !== "none", `3D 状态文字应只留给读屏：${JSON.stringify(layout.status)}`);
   }
