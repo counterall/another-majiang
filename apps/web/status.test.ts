@@ -1,0 +1,27 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { statusText } from "./status.ts";
+
+const names = ["房主", "老周", "阿晴", "小林"];
+
+test("补杠等待抢杠时只改补杠者自己的状态文字", () => {
+  const phase = { kind: "响应", seat: 0, source: "补杠", tile: "五万" } as const;
+  // 补杠者自己没有按钮：显示自己补的牌，而不是「轮到你出牌」。
+  assert.equal(statusText(phase, 0, names, false, false), "房主补杠 · 五万");
+  // 不能抢的其他座位保持思考中，不泄露有人在等抢杠。
+  assert.equal(statusText(phase, 1, names, false, false), "房主思考中…");
+  assert.equal(statusText(phase, 2, names, false, false), "房主思考中…");
+  // 能抢的座位有胡/过按钮，显示通用响应行。
+  assert.equal(statusText(phase, 3, names, true, false), "房主补杠 · 五万");
+});
+
+test("出牌响应、出牌、摸牌与结束状态保持不变", () => {
+  const discard = { kind: "响应", seat: 1, source: "出牌", tile: "三万" } as const;
+  assert.equal(statusText(discard, 2, names, false, false), "轮到你出牌");
+  assert.equal(statusText(discard, 0, names, false, false), "阿晴思考中…");
+  assert.equal(statusText(discard, 2, names, true, false), "老周出牌 · 三万");
+  const play = { kind: "出牌", seat: 3, source: "摸牌" } as const;
+  assert.equal(statusText(play, 3, names, false, true), "轮到你出牌");
+  assert.equal(statusText(play, 0, names, false, false), "小林思考中…");
+  assert.equal(statusText({ kind: "结束", result: "流局" }, 0, names, false, false), "流局");
+});

@@ -3,7 +3,7 @@ import { publicCalls } from "../../packages/engine/calls.ts";
 import type { Seat } from "../../packages/engine/score.ts";
 import type { TableView } from "../../packages/engine/table.ts";
 
-// 明杠、暗杠、补杠一律显示「杠」；自己的暗杠在 tableView 中不隐藏，会被识别为明杠，统一显示正好避开。
+// 明杠、暗杠、补杠一律显示「杠」。
 const texts: Partial<Record<string, string>> = {
   吃: "吃", 碰: "碰", 明杠: "杠", 暗杠: "杠", 补杠: "杠", 胡: "胡", 自摸: "自摸",
 };

@@ -43,7 +43,7 @@ function Coach({ step }: { step: Step }) {
 }
 
 function result({ final: { me, phase } }: Game) {
-  if ("winner" in phase && phase.winner === me) return "自摸";
+  if ("winner" in phase && phase.winner === me) return phase.result;
   if ("winners" in phase && phase.winners.includes(me)) return "胡牌";
   if ("payer" in phase && phase.payer === me) return "放炮";
   return phase.kind === "结束" && phase.result === "流局" ? "流局" : "未胡";
@@ -72,7 +72,7 @@ function Library({ games, current }: { games: Game[]; current?: string }) {
   const net = games.reduce((sum, g) => sum + g.final.scores[g.final.me], 0);
   return <>
     <h2>本地战绩 · {games.length} 局</h2>
-    <p>胡牌率 {rate(["自摸", "胡牌"])}　放炮率 {rate(["放炮"])}　场均净分 {(net / games.length).toFixed(2)}</p>
+    <p>胡牌率 {rate(["自摸", "杠上开花", "胡牌"])}　放炮率 {rate(["放炮"])}　场均净分 {(net / games.length).toFixed(2)}</p>
     <small>当前浏览器与地址下最近 100 局</small>
     {games.map(g => <button className="game-row" key={g.id} onClick={() => { seek(0); choose(g); }}>
       {new Date(g.date).toLocaleString("zh-CN")} · {g.mode} · {winds[g.final.me]}家 · {result(g)} · {g.final.scores[g.final.me]} 分

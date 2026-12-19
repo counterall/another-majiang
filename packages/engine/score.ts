@@ -23,7 +23,8 @@ export function countFan({ hand, melds }: Winner, kind: Exclude<Outcome["kind"],
     suits.add(Math.floor(tiles.indexOf(tile) / 9));
   }
   const honors = suits.delete(3);
-  let fan = suits.size === 1 ? (honors ? 1 : 3) : 0;
+  // 删掉字牌花色后只剩 0 种花色即全字牌，按 3 番（与清一色同档）。
+  let fan = suits.size === 0 ? 3 : suits.size === 1 ? (honors ? 1 : 3) : 0;
   if (pairs) fan += 2;
   else if (!melds.some(m => m.kind === "吃") &&
     hand.every(tile => {

@@ -471,6 +471,109 @@ async function drawImmediate() {
   }
 }
 
+// 抢杠胡结算行写「补杠」，点炮仍写「打出」；末尾保留「胡牌」。
+async function robKongSettlement() {
+  for (const [result, line] of [["抢杠胡", "房主补杠五万 · 老周胡牌"], ["点炮", "房主打出五万 · 老周胡牌"]]) {
+    const round = startRound(() => .5, 0);
+    round.phase = { kind: "结束", result, payer: 0, winners: [1], tile: "五万" };
+    const t = await table(round, 0);
+    const page = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true });
+    try {
+      page.setDefaultTimeout(8000);
+      page.on("pageerror", e => errors.push(e.message));
+      await page.addInitScript(key => localStorage.setItem("queyou.guest", key), "b".repeat(48));
+      await page.goto(`${t.origin}/?join`);
+      await page.locator("article .reveal").waitFor();
+      assert.equal(await page.locator("article h2").textContent(), result);
+      const summary = await page.locator("article p").first().textContent();
+      assert.equal(summary, line);
+      if (result === "抢杠胡") assert.ok(!summary.includes("打出"), "抢杠胡不应写「打出」");
+      assert.equal(summary.split(" · ").at(-1).replace(/胡牌$/, ""), "老周");
+    } finally {
+      await page.close();
+      await t.close();
+    }
+  }
+}
+
+// 补杠后等抢杠：补杠者自己看到「补杠 · 牌」而不是「轮到你出牌」；
+// 不能抢的客人仍看到思考中；能抢的客人有胡/过按钮。
+async function robKongWindow() {
+  const round = startRound(() => .5, 0);
+  round.melds[0] = [{ kind: "碰", tiles: ["五万", "五万", "五万"] }];
+  round.hands[0] = ["一万", "四万", "七万", "一筒", "四筒", "七筒", "一条", "四条", "七条", "东"];
+  round.hands[1] = ["一万", "四万", "七万", "一筒", "四筒", "七筒", "一条", "四条", "七条", "东", "南", "西", "北"];
+  // 2 号座位（阿晴）可以胡五万；3 号座位（电脑）不能抢。
+  round.hands[2] = ["三万", "四万", "六筒", "七筒", "八筒", "一条", "二条", "三条", "中", "中", "中", "发", "发"];
+  round.hands[3] = ["二万", "八万", "二筒", "五筒", "八筒", "二条", "五条", "八条", "东", "南", "西", "北", "中"];
+  round.phase = { kind: "响应", seat: 0, source: "补杠", tile: "五万", replies: {} };
+  const t = await table(round, 0, [
+    { key: "a".repeat(48), name: "房主" },
+    { key: "b".repeat(48), name: "老周" },
+    { key: "c".repeat(48), name: "阿晴" },
+    null,
+  ]);
+  const open = async (storage, key, path) => {
+    const page = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true });
+    page.setDefaultTimeout(8000);
+    page.on("pageerror", e => errors.push(e.message));
+    await page.addInitScript(([name, value]) => localStorage.setItem(name, value), [storage, key]);
+    await page.goto(`${t.origin}/${path}`);
+    return page;
+  };
+  const pages = [];
+  try {
+    pages.push(await open("queyou.host", "a".repeat(48), "?host"));
+    pages.push(await open("queyou.guest", "b".repeat(48), "?join"));
+    pages.push(await open("queyou.guest", "c".repeat(48), "?join"));
+    const [host, bystander, robber] = pages;
+    const status = page => page.locator('span[aria-live="polite"]').textContent();
+    const labels = page => page.locator("nav button").evaluateAll(items => items.map(b => b.getAttribute("aria-label")));
+    for (const page of pages) await page.locator('span[aria-live="polite"]').waitFor();
+    assert.equal(await status(host), "房主补杠 · 五万", "补杠者应看到自己补的牌");
+    assert.deepEqual(await labels(host), [], "补杠者不应有按钮");
+    assert.equal(await status(bystander), "房主思考中…", "不能抢的客人应看到思考中");
+    assert.deepEqual(await labels(bystander), [], "不能抢的客人不应有按钮");
+    await robber.locator("nav button").first().waitFor();
+    assert.deepEqual(await labels(robber), ["胡", "过"]);
+  } finally {
+    for (const page of pages) await page.close();
+    await t.close();
+  }
+}
+
+// 杠上开花在战绩列表里显示「杠上开花」，并计入胡牌率。
+async function kongBloomReview() {
+  const round = startRound(() => .5, 0);
+  round.hands = [["六条"], ["一万", "二万", "三万", "四万", "五万", "六万", "七万", "八万", "九万", "东", "东"], ["七条"], ["八筒"]];
+  round.melds[1] = [{ kind: "暗杠", tiles: ["发", "发", "发", "发"] }];
+  round.phase = { kind: "出牌", seat: 1, source: "杠后" };
+  const t = await table(round, 0);
+  const page = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true });
+  try {
+    page.setDefaultTimeout(8000);
+    page.on("pageerror", e => errors.push(e.message));
+    await page.addInitScript(key => localStorage.setItem("queyou.guest", key), "b".repeat(48));
+    const host = t.client("a".repeat(48), true);
+    await page.goto(`${t.origin}/?join`);
+    await page.getByRole("button", { name: "自摸", exact: true }).click();
+    await page.locator("article h2").waitFor();
+    assert.equal(await page.locator("article h2").textContent(), "杠上开花");
+    await page.getByText("复盘本局").click();
+    await page.getByText("复盘教练 · 联机 · 南家").waitFor();
+    await page.getByText("战绩列表").click();
+    await page.locator(".game-row").waitFor();
+    const row = await page.locator(".game-row").textContent();
+    assert.ok(row.includes("杠上开花"), `战绩行应显示杠上开花：${row}`);
+    const rate = await page.locator("p").filter({ hasText: "胡牌率" }).first().textContent();
+    assert.ok(rate.includes("胡牌率 100.0%"), `胡牌率应计入杠上开花：${rate}`);
+    host.disconnect();
+  } finally {
+    await page.close();
+    await t.close();
+  }
+}
+
 const directory = mkdtempSync("dist-lan-test-");
 const browser = await chromium.launch();
 const { http, io } = serve(0, directory, "127.0.0.1");
@@ -587,6 +690,9 @@ try {
   await reconnectEnded();
   await reducedMotionWin();
   await drawImmediate();
+  await robKongSettlement();
+  await robKongWindow();
+  await kongBloomReview();
   assert.deepEqual(errors, []);
   console.log("房主审批、断线重连、混合牌局与结算一致；放弃本局、电脑接替与协议校验通过");
 } finally {
