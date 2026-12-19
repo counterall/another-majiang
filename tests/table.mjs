@@ -251,12 +251,14 @@ const safeCases = [
   [390, 844, true, { top: 59, right: 0, bottom: 34, left: 0 }, { top: 0, right: 34, bottom: 0, left: 59 }],
   [844, 390, true, { top: 0, right: 0, bottom: 21, left: 47 }, { top: 0, right: 0, bottom: 21, left: 47 }],
 ];
-// 3D 需要 WebGL（部分无头环境没有），单独成表便于跳过。
+// 3D 用例需要 WebGL；无 WebGL 的无头环境（如沙箱 Firefox）把这行改成 `const safeCases3d = [];` 跳过。
 const safeCases3d = safeCases;
 const setScreen = (page, screen) => page.evaluate(screen => {
   for (const side of ["top", "right", "bottom", "left"]) {
     document.documentElement.style.setProperty(`--screen-${side}`, `${screen[side]}px`);
   }
+  // 真实设备旋转/切换全屏时浏览器会派发 resize；模拟安全区变化时一并派发，让 3D 能重绘手牌。
+  window.dispatchEvent(new Event("resize"));
 }, screen);
 // 收集布局坐标下的界面元素（用 #root 的逆矩阵换算），对照 #root 上算出的 --safe-*。
 const safeReport = page => page.evaluate(() => {
@@ -277,7 +279,7 @@ const safeReport = page => page.evaluate(() => {
   };
   const items = [];
   for (const sel of ["header", "header button", ".badge", "footer button", "nav button",
-    "nav > span:not([aria-live])", ".center", ".overlay article"]) {
+    "nav > span:not([aria-live])", ".center", ".overlay article", ".notice"]) {
     for (const el of document.querySelectorAll(sel)) {
       if (el.checkVisibility() && el.offsetWidth > 0 && el.offsetHeight > 0) items.push({ sel, ...rect(el) });
     }
@@ -300,6 +302,14 @@ function assertSafe(report, expected, label) {
   }
   assert.ok(report.fits, `${label}不应产生滚动溢出`);
 }
+// 临时在 main 里挂一个提示按钮（.notice 固定在顶部居中），校验它的安全区偏移；测完立即移除。
+const addNotice = page => page.evaluate(() => {
+  const notice = document.createElement("button");
+  notice.className = "notice";
+  notice.textContent = "提示 ×";
+  document.querySelector("main").append(notice);
+});
+const removeNotice = page => page.evaluate(() => document.querySelector(".notice")?.remove());
 // 原生弹窗在顶层渲染、单独旋转：用物理屏幕坐标检查它整个落在物理安全区内。
 async function assertDialogSafe(dialog, screen, label) {
   const r = await dialog.evaluate(el => ({ ...el.getBoundingClientRect().toJSON(), w: innerWidth, h: innerHeight }));
@@ -605,14 +615,16 @@ try {
     page.on("pageerror", e => errors.push(e.message));
     await page.goto(server.resolvedUrls.local[0]);
     await page.locator("footer button").first().waitFor();
-    const meta = await page.evaluate(() => ({
+    const meta = await page.evaluate(async () => ({
       viewport: document.querySelector('meta[name="viewport"]')?.content ?? "",
       capable: document.querySelector('meta[name="apple-mobile-web-app-capable"]')?.content ?? "",
       bar: document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.content ?? "",
       title: document.querySelector('meta[name="apple-mobile-web-app-title"]')?.content ?? "",
       scheme: document.querySelector('meta[name="color-scheme"]')?.content ?? "",
       icon: document.querySelector('link[rel="apple-touch-icon"]')?.href ?? "",
-      body: document.body.style.backgroundColor,
+      body: document.body.style.background,
+      bodyColor: getComputedStyle(document.body).backgroundColor,
+      source: await (await fetch(location.href)).text(),
     }));
     assert.match(meta.viewport, /viewport-fit=cover/, "viewport 应含 viewport-fit=cover");
     assert.equal(meta.capable, "yes", "apple-mobile-web-app-capable");
@@ -620,7 +632,9 @@ try {
     assert.equal(meta.title, "雀友", "apple-mobile-web-app-title");
     assert.equal(meta.scheme, "dark", "color-scheme");
     assert.ok(meta.icon.endsWith("tile-180.png"), `apple-touch-icon 应指向 tile-180.png：${meta.icon}`);
-    assert.equal(meta.body, "rgb(8, 31, 28)", "body 应内联深色背景 #081f1c");
+    assert.ok(/<body[^>]*background:#081f1c/.test(meta.source), "index.html 的 body 应有内联深色背景 #081f1c 防启动白屏");
+    assert.equal(meta.body, "var(--bg)", "加载后 body 背景应跟随主题");
+    assert.equal(meta.bodyColor, "rgb(8, 31, 28)", "默认主题下 body 背景为翡翠绿底色");
     if (offline) {
       const manifest = await page.evaluate(async () => {
         const link = document.querySelector('link[rel="manifest"]');
@@ -672,6 +686,9 @@ try {
     await setScreen(page, screen);
     assert.ok(await page.evaluate(fits), "2D 安全区下不应产生滚动溢出");
     assertSafe(await safeReport(page), layout, `${width}×${height} 2D 初始 `);
+    await addNotice(page);
+    assertSafe(await safeReport(page), layout, `${width}×${height} 2D 提示 `);
+    await removeNotice(page);
     // 选中一张牌：提示区出现「打出」按钮，同样在安全区内。
     await hand.nth(1).click();
     await page.locator("nav button").first().waitFor();
@@ -712,13 +729,23 @@ try {
     await page.addInitScript(() => {
       let seed = 42;
       Math.random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+      // 记录画布重绘请求（scene.ts 的 paint 用 requestAnimationFrame）。
+      window.framesRequested = 0;
+      const raf = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = callback => { window.framesRequested++; return raf(callback); };
     });
     await page.clock.install();
     await page.goto(server.resolvedUrls.local[0]);
     const hand = page.locator("footer button");
     await hand.first().waitFor();
     await page.locator(".immersive canvas").waitFor();
+    const framesBefore = await page.evaluate(() => window.framesRequested);
     await setScreen(page, screen);
+    await page.clock.runFor(100);
+    // 安全区变化（旋转/切换全屏）时布局尺寸可能不变，画布的 ResizeObserver 不会触发；
+    // 必须由 resize 事件触发重绘，不能等到点击手牌后的状态更新。
+    assert.ok(await page.evaluate(() => window.framesRequested) > framesBefore,
+      "安全区变化后 3D 画布应自行重绘");
     const press = locator => touch ? locator.tap() : locator.click();
     assert.ok(await page.evaluate(fits), "3D 安全区下不应产生滚动溢出");
     assertSafe(await safeReport(page), layout, `${width}×${height} 3D 初始 `);
@@ -731,6 +758,18 @@ try {
     });
     assert.deepEqual(scene.layout, scene.root, "3D 画布布局尺寸应等于 #root（全屏铺满）");
     assert.deepEqual(scene.screen, [0, 0, width, height], "3D 画布屏幕外框应等于视口");
+    await addNotice(page);
+    assertSafe(await safeReport(page), layout, `${width}×${height} 3D 提示 `);
+    await removeNotice(page);
+    // 未点选任何牌时画布上的手牌就应与安全区内的按钮对齐（不靠点击触发的重绘）。
+    const restBox = await hand.last().boundingBox();
+    const restLight = await brightness(page, restBox);
+    const restAway = restBox.width > restBox.height
+      ? { ...restBox, x: restBox.x + 2 * restBox.width } : { ...restBox, y: restBox.y - 2 * restBox.height };
+    const restScenery = await brightness(page, restAway);
+    console.log(`${width}×${height} 3D 安全区未选中牌亮度 ${restLight.toFixed(0)}，对照 ${restScenery.toFixed(0)}`);
+    assert.ok(restLight > 115 && restLight - restScenery > 30,
+      `3D 安全区下画布上的牌应与按钮对齐（亮度 ${restLight.toFixed(0)}，对照 ${restScenery.toFixed(0)}）`);
     // 选中最后一张手牌：画布上的牌按 footer 按钮的布局矩形对齐。
     await press(hand.last());
     await page.clock.runFor(100);

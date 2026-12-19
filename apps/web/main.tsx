@@ -284,8 +284,19 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
     scene.current?.restyle(look, blessing);
     const observer = new ResizeObserver(redraw);
     observer.observe(canvas.current!);
+    // 安全区随旋转/全屏切换而变：旋转前后布局尺寸可能相同，画布的 ResizeObserver 不会触发，
+    // 所以还要在窗口尺寸/方向变化时重绘，手牌才能继续对齐 footer 按钮。
+    const orientation = screen.orientation;
+    window.addEventListener("resize", redraw);
+    window.addEventListener("orientationchange", redraw);
+    orientation?.addEventListener("change", redraw);
     redraw();
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", redraw);
+      window.removeEventListener("orientationchange", redraw);
+      orientation?.removeEventListener("change", redraw);
+    };
   });
 
   // 咔哒声只跟随公开动作：出牌（响应窗口中的牌与进入牌河的牌算同一张）、吃碰杠、一局结束。

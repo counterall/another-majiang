@@ -582,6 +582,58 @@ async function kongBloomReview() {
   }
 }
 
+// 局域网大厅与提示在安全区内：覆盖 :root 的 --screen-* 模拟 iPhone 竖拿旋转（物理上 59/下 34 → 布局左 59/右 34）。
+async function safeArea() {
+  const directory = mkdtempSync("dist-lan-test-");
+  const { http, io } = serve(0, directory, "127.0.0.1");
+  await once(http, "listening");
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  try {
+    page.setDefaultTimeout(8000);
+    page.on("pageerror", e => errors.push(e.message));
+    await page.goto(`http://127.0.0.1:${http.address().port}/?host`);
+    await page.locator(".overlay article.lobby").waitFor();
+    const report = await page.evaluate(() => {
+      for (const [side, value] of [["top", 59], ["right", 0], ["bottom", 34], ["left", 0]]) {
+        document.documentElement.style.setProperty(`--screen-${side}`, `${value}px`);
+      }
+      const root = document.getElementById("root");
+      const style = getComputedStyle(root);
+      const safe = Object.fromEntries(["top", "right", "bottom", "left"].map(s => [s, parseFloat(style.getPropertyValue(`--safe-${s}`))]));
+      const inverse = style.transform === "none" ? null : new DOMMatrix(style.transform).inverse();
+      const rect = el => {
+        const r = el.getBoundingClientRect();
+        const points = [[r.left, r.top], [r.right, r.top], [r.right, r.bottom], [r.left, r.bottom]].map(([x, y]) => {
+          const p = inverse ? new DOMPoint(x, y).matrixTransform(inverse) : { x, y };
+          return [p.x, p.y];
+        });
+        return { l: Math.min(...points.map(p => p[0])), t: Math.min(...points.map(p => p[1])),
+          r: Math.max(...points.map(p => p[0])), b: Math.max(...points.map(p => p[1])) };
+      };
+      const article = document.querySelector(".overlay article.lobby");
+      // 临时挂一个提示按钮（.notice 固定在顶部居中），校验它的安全区偏移；测完移除。
+      const notice = document.createElement("button");
+      notice.className = "notice";
+      notice.textContent = "提示 ×";
+      article.append(notice);
+      const result = { safe, width: root.offsetWidth, height: root.offsetHeight, article: rect(article), notice: rect(notice),
+        fits: document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight };
+      notice.remove();
+      return result;
+    });
+    assert.deepEqual(report.safe, { top: 0, right: 34, bottom: 0, left: 59 }, "旋转后的布局安全区");
+    for (const [name, box] of [["大厅", report.article], ["提示", report.notice]]) {
+      assert.ok(box.l >= 59 - .5 && box.t >= -.5 && box.r <= report.width - 34 + .5 && box.b <= report.height + .5,
+        `${name}应在安全区内：${JSON.stringify(report)}`);
+    }
+    assert.ok(report.fits, "局域网大厅不应产生滚动溢出");
+  } finally {
+    await page.close();
+    await io.close();
+    rmSync(directory, { recursive: true });
+  }
+}
+
 const directory = mkdtempSync("dist-lan-test-");
 const browser = await chromium.launch();
 const { http, io } = serve(0, directory, "127.0.0.1");
@@ -701,6 +753,7 @@ try {
   await robKongSettlement();
   await robKongWindow();
   await kongBloomReview();
+  await safeArea();
   assert.deepEqual(errors, []);
   console.log("房主审批、断线重连、混合牌局与结算一致；放弃本局、电脑接替与协议校验通过");
 } finally {

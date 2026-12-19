@@ -83,7 +83,7 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
   `--screen-top/right/bottom/left: env(safe-area-inset-*, 0px)`，`#root` 映射为布局方向的
   `--safe-top/right/bottom/left`；旋转媒体查询里对调（物理上边 = 布局左边）：布局上←物理右、布局右←物理下、
   布局下←物理左、布局左←物理上。布局与 HUD 只用 `--safe-*`：2D 给 `main:not(.immersive)`、`.overlay` 加安全区内边距，
-  原生弹窗限宽高时减去两侧安全区；3D 的 `.scene` 画布保持全屏铺满，header、四个名牌、nav、footer 各自加偏移
+  原生弹窗的最大宽高各减去 `2 * max(--safe-left, --safe-right)` / `2 * max(--safe-top, --safe-bottom)`；3D 的 `.scene` 画布保持全屏铺满，header、四个名牌、nav、footer 各自加偏移
   （宽度 100% 的横条用对称 padding，不要用 left/right）。原生 `<dialog>` 旋转后局部方向与布局一致，同样继承 `--safe-*`。
   E2E 通过覆盖 `:root` 的 `--screen-*` 模拟 `env()`（桌面浏览器里全为 0）。
 

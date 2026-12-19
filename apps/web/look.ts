@@ -84,6 +84,9 @@ export function applyLook(look: Look) {
   root.dataset.theme = look.theme;
   root.dataset.tiles = look.tiles;
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", themes[look.theme].meta);
+  // 覆盖 index.html 里防启动白屏的内联深色背景，加载后跟随主题。
+  const body = document.body as HTMLElement | undefined;
+  if (body) body.style.background = "var(--bg)";
 }
 
 // 立即生效；返回是否已保存。保存失败时仍在本次打开页面期间有效。

@@ -41,12 +41,13 @@ let instance = 0;
 async function freshLook(storage: Partial<Storage>) {
   const meta = { content: "", setAttribute(name: string, value: string) { if (name === "content") this.content = value; } };
   const root = { dataset: {} as Record<string, string> };
+  const body = { style: { background: "" } };
   Object.assign(globalThis, {
     localStorage: storage,
-    document: { documentElement: root, querySelector: () => meta },
+    document: { documentElement: root, querySelector: () => meta, body },
   });
   const look: typeof import("./look.ts") = await import(new URL(`./look.ts?instance=${++instance}`, import.meta.url).href);
-  return { look, root, meta };
+  return { look, root, meta, body };
 }
 
 test("读取存储失败时用默认值，不报错", async t => {
@@ -57,7 +58,7 @@ test("读取存储失败时用默认值，不报错", async t => {
 
 test("保存失败时本次打开仍然生效，并通知订阅者", async t => {
   t.after(() => { Reflect.deleteProperty(globalThis, "localStorage"); Reflect.deleteProperty(globalThis, "document"); });
-  const { look, root, meta } = await freshLook({
+  const { look, root, meta, body } = await freshLook({
     getItem: () => null,
     setItem() { throw new DOMException("full", "QuotaExceededError"); },
   });
@@ -67,6 +68,7 @@ test("保存失败时本次打开仍然生效，并通知订阅者", async t => 
   assert.deepEqual(look.getLook(), { theme: "绛紫", tiles: "竹背" });
   assert.deepEqual(root.dataset, { theme: "绛紫", tiles: "竹背" });
   assert.equal(meta.content, look.themes.绛紫.meta);
+  assert.equal(body.style.background, "var(--bg)", "body 背景应改为跟随主题");
   assert.equal(notified, 1);
 });
 
