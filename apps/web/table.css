@@ -179,7 +179,7 @@ button:disabled { cursor: default }
   gap: 3px 1px;
   overflow-y: auto;
   scrollbar-width: thin;
-  padding: 3px; /* 给 .latest 的金边留位置，滚动容器会裁掉超出的描边 */
+  padding: calc(max(2px, var(--w) * .07) + 1px); /* 给 .latest 的金边（含 1px 偏移）留位置，滚动容器会裁掉超出的描边 */
   max-height: 60%;
 }
 .s0 .river, .s2 .river { grid-template-columns: repeat(8, var(--w)) }
