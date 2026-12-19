@@ -22,9 +22,11 @@ test("吃、碰、明杠、暗杠、补杠分别映射为吃、碰、杠", () =>
     melds(none.map((m, s) => s === seat ? [group] : m) as TableView["melds"], phase);
   assert.deepEqual(popCalls(before, withMeld(0, ["三万", "四万", "五万"])), [{ seat: 0, text: "吃" }]);
   assert.deepEqual(popCalls(before, withMeld(2, ["五万", "五万", "五万"])), [{ seat: 2, text: "碰" }]);
-  // 明杠发生在别家出牌的响应窗口之后。
+  // 明杠发生在别家出牌的响应窗口之后：新视图是杠牌者自己杠后出牌。
   const window = view({ kind: "响应", seat: 0, source: "出牌", tile: "五万" });
-  assert.deepEqual(popCalls(window, withMeld(3, ["五万", "五万", "五万", "五万"])), [{ seat: 3, text: "杠" }]);
+  const konged = { kind: "出牌", seat: 3, source: "杠后" } as const;
+  assert.deepEqual(popCalls(window, withMeld(3, ["五万", "五万", "五万", "五万"], konged)),
+    [{ seat: 3, text: "杠" }]);
   // 自己视角的暗杠在 tableView 中可见（4 张牌）：旧视图是自己出牌，新视图是自己杠后出牌。
   const own = view({ kind: "出牌", seat: 0, source: "杠后" });
   assert.deepEqual(popCalls(before, withMeld(0, ["东", "东", "东", "东"], own.phase)), [{ seat: 0, text: "杠" }]);
