@@ -54,6 +54,45 @@ async function until(check, message) {
   }
   assert.fail(message);
 }
+// 立体牌：读出所选牌面的宽度、margin-bottom 与 box-shadow 中各层的颜色和纵向偏移，并解析牌型变量的颜色。
+// tiles 给出时临时把 <html data-tiles> 换成该牌型，测完恢复。
+const stereoOf = (page, selector, tiles) => page.evaluate(([selector, tiles]) => {
+  const root = document.documentElement;
+  const previous = root.dataset.tiles;
+  if (tiles) root.dataset.tiles = tiles;
+  const probe = document.createElement("i");
+  document.querySelector("main").append(probe);
+  const color = name => { probe.style.color = `var(${name})`; return getComputedStyle(probe).color; };
+  const vars = Object.fromEntries(["--side", "--back-1", "--back-2", "--back-line", "--tile-line"].map(name => [name, color(name)]));
+  probe.remove();
+  const faces = [...document.querySelectorAll(selector)].map(face => {
+    const style = getComputedStyle(face);
+    const layers = [...style.boxShadow.matchAll(/(rgba?\([^)]*\))\s+(-?[\d.]+)px\s+(-?[\d.]+)px[^,]*?(inset)?(?:,|$)/g)]
+      .map(m => ({ color: m[1], y: parseFloat(m[3]), inset: !!m[4] }));
+    // offsetWidth 取整，用 width 的计算值（局域网用例都不旋转）。
+    return { width: parseFloat(style.width), margin: parseFloat(style.marginBottom), layers };
+  });
+  if (tiles) root.dataset.tiles = previous;
+  return { vars, faces };
+}, [selector, tiles]);
+// 立体牌断言：牌身侧面、（黑金）金线、牌背两层按 0.07/0.09/0.13/0.16 倍牌宽叠在下面，0.2 倍处落地阴影，margin-bottom 让出厚度。
+function checkStereo({ vars, faces }, message) {
+  assert.ok(faces.length > 0, `${message}：没有牌面`);
+  for (const { width, margin, layers } of faces) {
+    const outer = layers.filter(l => !l.inset);
+    // 取纵向偏移最接近的一层（小牌上相邻两层只差零点几像素），偏差不超过 0.3px。
+    const at = k => {
+      const best = outer.reduce((a, b) => Math.abs(b.y - width * k) < Math.abs(a.y - width * k) ? b : a, outer[0]);
+      return best && Math.abs(best.y - width * k) <= .3 ? best : undefined;
+    };
+    assert.equal(at(.07)?.color, vars["--side"], `${message}：牌身侧面 ${JSON.stringify(layers)}`);
+    assert.equal(at(.09)?.color, vars["--tile-line"], `${message}：牌型线 ${JSON.stringify(layers)}`);
+    assert.equal(at(.13)?.color, vars["--back-1"], `${message}：牌背浅层 ${JSON.stringify(layers)}`);
+    assert.equal(at(.16)?.color, vars["--back-2"], `${message}：牌背深层 ${JSON.stringify(layers)}`);
+    assert.ok(at(.2), `${message}：落地阴影 ${JSON.stringify(layers)}`);
+    assert.ok(Math.abs(margin - width * .2) <= 1, `${message}：厚度应由 margin-bottom（${margin}）让出`);
+  }
+}
 // 事件按发送顺序处理：以必定报错的 configure 收尾，可确认之前的命令没有发出提示。
 async function notices(socket, emit, expected) {
   socket.notices = [];
@@ -280,9 +319,85 @@ async function buttons() {
     // 窗口牌画进房主的牌河并加金边，全桌只有这一张。
     assert.deepEqual(await page.locator(".river .face.latest").evaluateAll(items => items.map(f => f.ariaLabel)), ["五万"]);
     await checkNavLayout(page, "六个按钮的响应窗口");
+    // 提示区按钮外观同 3D 名牌：--chip 渐变底、--metal-2 金色细边、圆角、内高光与凸起阴影；动作字金色，「过」浅色。
+    // 「吃」框整体是一个这样的按钮，框内吃法按钮不再各自带底和阴影，除第一个外左侧一条细竖线分隔。
+    const look = await page.evaluate(() => {
+      const probe = document.createElement("i");
+      document.querySelector("main").append(probe);
+      const color = name => { probe.style.color = `var(${name})`; return getComputedStyle(probe).color; };
+      const vars = { gold: color("--gold"), metal: color("--metal-2") };
+      probe.remove();
+      const item = el => {
+        const s = getComputedStyle(el);
+        return { label: el.getAttribute("aria-label"), color: s.color, background: s.backgroundImage, border: s.borderTopColor,
+          borderWidth: parseFloat(s.borderTopWidth), radius: parseFloat(s.borderTopLeftRadius), shadow: s.boxShadow,
+          height: el.getBoundingClientRect().height, left: parseFloat(s.borderLeftWidth) };
+      };
+      return { vars, items: [...document.querySelectorAll("nav > :is(button, .chi)")].map(item),
+        chi: [...document.querySelectorAll("nav .chi button")].map(item) };
+    });
+    for (const b of look.items) {
+      assert.match(b.background, /linear-gradient/, `${b.label} 应是 --chip 渐变底`);
+      assert.equal(b.border, look.vars.metal, `${b.label} 应有金色描边`);
+      assert.ok(b.borderWidth >= 1 && b.radius > 0 && b.radius < b.height / 2, `${b.label} 圆角细边（不是胶囊）：${JSON.stringify(b)}`);
+      assert.match(b.shadow, /inset/, `${b.label} 应有内高光`);
+      assert.ok(b.shadow.split(/,(?![^(]*\))/).length >= 3, `${b.label} 应有凸起阴影：${b.shadow}`);
+      assert.ok(b.height >= 43.5, `${b.label} 至少 44px 高`);
+      if (b.label === "过") assert.notEqual(b.color, look.vars.gold, "「过」应为浅色字");
+      else assert.equal(b.color, look.vars.gold, `${b.label} 的动作字应为金色`);
+    }
+    assert.equal(look.chi.length, 3);
+    for (const [i, b] of look.chi.entries()) {
+      assert.equal(b.background, "none", `${b.label} 在「吃」框内不再单独带底`);
+      assert.equal(b.shadow, "none", `${b.label} 在「吃」框内不再单独带阴影`);
+      assert.equal(b.left, i === 0 ? 0 : 1, `${b.label} 的分隔竖线`);
+      assert.ok(b.height >= 43.5, `${b.label} 至少 44px 高`);
+    }
+    // 立体牌：提示区牌面按 --w 叠出厚度，三种牌型都随之变色，黑金多一道金线；共用的 .face（牌河）不变。
+    for (const tiles of ["象牙翡翠", "竹背", "黑金"]) {
+      const stereo = await stereoOf(page, "nav .face", tiles);
+      checkStereo(stereo, `提示区立体牌（${tiles}）`);
+      if (tiles === "黑金") assert.equal(stereo.vars["--tile-line"], stereo.vars["--back-line"], "黑金牌型的金线");
+      else assert.equal(stereo.vars["--tile-line"], stereo.vars["--side"], `${tiles} 没有额外金线`);
+    }
+    const river = await stereoOf(page, ".river .face");
+    assert.ok(river.faces.length > 0 && river.faces.every(f => f.margin === 0 &&
+      !f.layers.some(l => l.color === river.vars["--back-1"])), `牌河的 .face 不应套用立体牌样式：${JSON.stringify(river.faces[0])}`);
+    // 庄家（房主，0 号座位）在客人看来是上家 s3：印章贴在名牌右上角，绝对定位，不显示风位。
+    const stamp = await page.evaluate(() => {
+      const dealer = document.querySelector(".dealer");
+      const badge = dealer.closest(".badge");
+      const d = dealer.getBoundingClientRect();
+      const b = badge.getBoundingClientRect();
+      return { seat: dealer.closest(".seat").className, position: getComputedStyle(dealer).position, text: dealer.textContent,
+        d: { l: d.left, t: d.top, r: d.right, b: d.bottom }, b: { l: b.left, t: b.top, r: b.right, b: b.bottom } };
+    });
+    assert.equal(stamp.seat, "seat s3");
+    assert.equal(stamp.text, "庄");
+    assert.equal(stamp.position, "absolute");
+    assert.ok(stamp.d.r > stamp.b.r - 2 && stamp.d.t < stamp.b.t + 2 && (stamp.d.l + stamp.d.r) / 2 > (stamp.b.l + stamp.b.r) / 2 &&
+      (stamp.d.t + stamp.d.b) / 2 < (stamp.b.t + stamp.b.b) / 2, `庄家印章应在名牌右上角：${JSON.stringify(stamp)}`);
     // 六个按钮都可点：「过」能关闭窗口。
     await named("过").click();
     await until(() => host.state.table.phase.kind === "出牌", "过未生效");
+  });
+
+  // 只有一种吃法时也用同样的「吃」框：一个「吃」字加一个只画三张牌的按钮，窗口牌加金框；点它能吃成。
+  const single = startRound(() => .5, 0);
+  single.hands = [["六条", "白"], ["三万", "四万", "九万", "一筒", "二筒", "三筒", "中", "东", "西", "北", "白", "发", "七条"], ["七条"], ["八筒"]];
+  single.phase = { kind: "响应", seat: 0, tile: "五万", source: "出牌", replies: {} };
+  await open(single, async (page, host) => {
+    assert.deepEqual(await labels(page), ["吃 三万四万五万", "过"]);
+    const chi = page.getByRole("group", { name: "吃", exact: true });
+    assert.equal(await chi.textContent(), "吃");
+    assert.deepEqual(await chi.getByRole("button").evaluateAll(items => items.map(b => b.getAttribute("aria-label"))), ["吃 三万四万五万"]);
+    assert.deepEqual(await page.locator("nav > :is(button, .chi)").evaluateAll(items => items.map(e => e.getAttribute("aria-label"))),
+      ["吃", "过"]);
+    assert.deepEqual(await faces(chi.getByRole("button")), [["true", "face"], ["true", "face"], ["true", "face pick"]]);
+    await checkNavLayout(page, "只有一种吃法的响应窗口");
+    await chi.getByRole("button").click();
+    await until(() => host.state.table.phase.kind === "出牌" && host.state.table.melds[1].length === 1, "吃未生效");
+    assert.deepEqual(host.state.table.melds[1][0], ["三万", "四万", "五万"]);
   });
 
   // 客人摸牌后可暗杠东、补杠发（已碰）；上家（房主）牌河为空，没有金边。
@@ -376,6 +491,9 @@ async function multiWin() {
       }));
       assert.ok(shown.fits, "两位胡牌者的结算亮牌不应产生滚动溢出");
       assert.ok(shown.widths.length === 28 && shown.widths.every(w => Math.abs(w - 21) <= 1), `亮牌宽度：${shown.widths}`);
+      // 亮牌与提示区同款立体牌（含加金框的胡牌张），每行一张 .pick。
+      checkStereo(await stereoOf(page, "article .reveal .face"), "结算亮牌立体牌");
+      assert.deepEqual(await page.locator("article .reveal").evaluateAll(rows => rows.map(r => r.querySelectorAll(".face.pick").length)), [1, 1]);
       const delay = events.reveals[0] - Math.max(...events.pops.map(pop => pop.time));
       assert.ok(delay >= 1400 && delay <= 3000,
         `一炮多响的结算也应等弹字播完（约 1.6 秒）：${Math.round(delay)}ms`);
