@@ -227,16 +227,18 @@ nav > button:enabled:active, nav .chi:has(button:active) {
 nav button:has(.face) { display: inline-flex; align-items: center; gap: calc(var(--w) * .08); padding-block: .25em }
 nav > button .face:first-of-type { margin-left: .4em }
 /* 「吃」框：一个「吃」字加每种吃法一个按钮（只有三张牌），按钮之间用细竖线隔开，各自可点。 */
-nav .chi { display: inline-flex; align-items: stretch; padding: 0; overflow: hidden; color: var(--gold); font-weight: bold }
+nav .chi { display: inline-flex; align-items: stretch; padding: 0; color: var(--gold); font-weight: bold }
 nav .chi > span { display: flex; align-items: center; padding: 0 .4em 0 .8em }
 nav .chi button {
-  min-height: 0; padding: .25em .55em; border: 0; border-left: 1px solid color-mix(in srgb, var(--trim) 55%, transparent);
+  min-height: 44px; padding: .25em .55em; border: 0; border-left: 1px solid color-mix(in srgb, var(--trim) 55%, transparent);
   border-radius: 0; box-shadow: none; translate: none; background: none;
 }
 nav .chi button:enabled:hover { filter: none; background: #ffffff1c }
 nav .chi > span + button { border-left: 0 }
+nav .chi button:last-child { border-radius: 0 calc(.8em - 1px) calc(.8em - 1px) 0 }
+nav .chi button:focus-visible { outline: 2px solid var(--gold); outline-offset: -3px }
 /* 立体牌（只用于提示区和结算亮牌）：牌面渐变，下面叠牌身侧面（--side）和牌背（--back-1/--back-2）两层厚度，
-   再加落地阴影，全部按 --w 计算；黑金牌型在两层之间多一道 --back-line 金线（--tile-line）。
+   再加落地阴影，全部按 --w 计算；黑金牌型在牌身侧面与牌背之间多一道 --back-line 金线（--tile-line，其他牌型同 --side）。
    厚度由 margin-bottom 让出，不压到下面的内容。 */
 :is(nav, article .reveal) .face {
   margin-bottom: calc(var(--w) * .2);

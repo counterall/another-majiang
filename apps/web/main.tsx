@@ -355,6 +355,8 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
   const status = statusText(phase, me, names, actions.length > 0, canDiscard);
   const buttons = actions.filter(a => a.kind !== "出牌");
   const chis = buttons.filter(a => a.kind === "吃");
+  const tilesOf = (action: Action) => actionTiles(action, round).map((t, j) =>
+    <Face key={j} tile={t} hidden className={action.kind === "吃" && phase.kind === "响应" && t === phase.tile ? "pick" : undefined}/>);
   return <main className={immersive ? "immersive" : ""}>
     <canvas className="scene" ref={canvas} aria-hidden="true"/>
     <div className="glyphs" hidden>{tiles.map(t => <Face key={t} tile={t}/>)}</div>
@@ -404,8 +406,6 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
           打出 {hand[selected]}
         </button>)}
       {buttons.map((a, i) => {
-        const tilesOf = (a: Action) => actionTiles(a, round).map((t, j) =>
-          <Face key={j} tile={t} hidden className={a.kind === "吃" && phase.kind === "响应" && t === phase.tile ? "pick" : undefined}/>);
         if (a.kind === "吃") {
           // 所有吃法合进一个「吃」框，放在第一个吃动作的位置：开头一个「吃」字，每种吃法一个只画三张牌的按钮。
           if (a !== chis[0]) return null;

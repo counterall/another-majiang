@@ -63,7 +63,7 @@ async function checkNav(page) {
     // 牌间距取按钮（flex）的 column-gap：offsetLeft 取整，不够精确。
     gap: parseFloat(getComputedStyle(b).columnGap),
     inChi: !!b.closest(".chi"),
-    font: parseFloat(getComputedStyle(b).fontSize), height: (b.closest(".chi") ?? b).offsetHeight,
+    font: parseFloat(getComputedStyle(b).fontSize), height: b.offsetHeight,
   })));
   // 多种吃法合进一个「吃」框：只有一个「吃」字，每种吃法一个只画三张牌的按钮。
   const chis = await page.locator("nav .chi").evaluateAll(items => items.map(c => ({
@@ -93,7 +93,7 @@ async function checkNav(page) {
     }
     if (b.faces > 1) assert.ok(b.gap >= handWidth * .8 * .06, `${kind} 按钮牌间距 ${b.gap} 应不小于牌宽的 6%`);
     if (kind !== "吃") assert.equal(b.text, kind, "按钮文字只有动作名");
-    assert.ok(b.height >= 43.5, `${kind} 按钮（「吃」框）至少 44px 高，实际 ${b.height}`);
+    assert.ok(b.height >= 43.5, `${kind} 按钮至少 44px 高，实际 ${b.height}`);
     assert.ok(b.hidden, "按钮里的牌面应对读屏隐藏");
     assert.ok(b.shown, `${kind} 按钮里的牌面应可见`);
     assert.equal(b.label, b.label.trim());

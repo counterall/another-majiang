@@ -106,6 +106,7 @@ header button svg {
   .immersive { --hand: calc(12.4 * var(--vw)) }
   .immersive footer { flex-wrap: wrap; row-gap: calc(1.5 * var(--vw)); padding: 0 calc(4% + var(--safe-right)) 0 calc(4% + var(--safe-left)) }
   .immersive .fixed .face { width: calc(var(--w) * .61) }
-  .immersive nav { flex-wrap: nowrap; overflow-x: auto; bottom: calc(23% + var(--safe-bottom)) }
+  /* 横向滚动也会裁掉纵向溢出：上下留出按钮凸起阴影和按下时下沉的位置。 */
+  .immersive nav { flex-wrap: nowrap; overflow-x: auto; padding-block: .25em .5em; bottom: calc(23% + var(--safe-bottom)) }
   .immersive .s0 { bottom: calc(33% + var(--safe-bottom)) }
 }
