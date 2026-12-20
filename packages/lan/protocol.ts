@@ -55,6 +55,8 @@ export const refusals = {
   尝试过多: "口令错误次数过多，请稍后再试。",
   房间已满: "云端房间已满，请稍后再试。",
   邀请失效: "邀请链接已失效，请向房主索取新链接。",
+  // 每人同时只能在一个房间：已在别的房间入座（含当房主）时拒绝，`data.room` 是那个房间号，可凭本机密钥回去。
+  已在其他房间: "你已在另一个房间入座，请先回去离座或打完。",
 } as const;
 export type Refusal = keyof typeof refusals;
 export interface Commands {

@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage } from "node:http";
 import { isIPv6 } from "node:net";
 import { mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { Server, type Socket } from "socket.io";
-import { bots, defaults, protocolVersion, type Commands, type Refusal, type Updates } from "../../packages/lan/protocol.ts";
+import { bots, defaults, protocolVersion, refusals, type Commands, type Refusal, type Updates } from "../../packages/lan/protocol.ts";
 import { loadRoom, newRoom, openRoom, socketOptions, type Heartbeat, type RoomState } from "./room.ts";
 
 // 手机流量下网络切换频繁，心跳放宽，短暂断网不算掉线。
@@ -54,8 +54,8 @@ type CloudRoom = RoomState & { id: string; code: string };
 type Opened = { state: CloudRoom; room: ReturnType<typeof openRoom>; timer?: ReturnType<typeof setTimeout> };
 
 // 握手被拒时客户端在 connect_error 中收到 `data.reason`。
-function refuse(reason: Refusal) {
-  return Object.assign(new Error(reason), { data: { reason } });
+function refuse(reason: Refusal, room?: string) {
+  return Object.assign(new Error(reason), { data: room ? { reason, room } : { reason } });
 }
 
 // Caddy 把真实客户端地址追加在 X-Forwarded-For 末尾；只信任最后一项（服务器只监听本机）。
@@ -160,7 +160,10 @@ export function serveCloud(config: CloudConfig) {
     if (!valid) room.refresh();
   }
 
-  const hostedBy = (key: string) => [...rooms.values()].find(r => r.state.players[0]?.key === key);
+  // 每人同时只在一个房间：入座（含房主）只能在一处，连接也只保留一条。
+  const seatedIn = (key: string) => [...rooms.values()].find(r => r.room.seatOf(key) !== undefined);
+  // 本机密钥 → 当前连接（不论哪个房间）。
+  const sockets = new Map<string, Socket<Commands, Updates>>();
 
   function limited(ip: string, now: number) {
     // 很多 IP 输错过时顺带清掉过期记录，避免表无限增长。
@@ -182,6 +185,7 @@ export function serveCloud(config: CloudConfig) {
     if (auth?.version !== protocolVersion) return next(refuse("版本不符"));
     if (typeof auth.key !== "string" || !keyPattern.test(auth.key)) return next(refuse("身份无效"));
     const key: string = auth.key;
+    const seated = seatedIn(key);
     if ("passphrase" in auth) {
       const ip = limitKey(clientIp(socket.request));
       const now = Date.now();
@@ -190,10 +194,10 @@ export function serveCloud(config: CloudConfig) {
         failures.set(ip, [...(failures.get(ip) ?? []), now]);
         return next(refuse("口令错误"));
       }
-      // 每个密钥最多建一个房间：已建过就回到自己的房间。
-      const existing = hostedBy(key);
-      if (existing) {
-        socket.data.room = existing.state.id;
+      // 每个密钥最多建一个房间：已建过就回到自己的房间；在别人房间入座时不能建房。
+      if (seated) {
+        if (seated.room.seatOf(key) !== 0) return next(refuse("已在其他房间", seated.state.id));
+        socket.data.room = seated.state.id;
         return next();
       }
       if (rooms.size >= config.rooms) return next(refuse("房间已满"));
@@ -207,6 +211,7 @@ export function serveCloud(config: CloudConfig) {
     const { room: id, code } = auth;
     const opened = typeof id === "string" && roomPattern.test(id) ? rooms.get(id) : undefined;
     if (!opened) return next(refuse("邀请失效"));
+    if (seated && seated !== opened) return next(refuse("已在其他房间", seated.state.id));
     // 已入座的人凭本机密钥重连，不需要当前邀请码。
     if (opened.room.seatOf(key) === undefined &&
         !(typeof code === "string" && codePattern.test(code) && matches(code, digest(opened.state.code))))
@@ -221,6 +226,22 @@ export function serveCloud(config: CloudConfig) {
     // 认证与连接之间房间被解散。
     if (!opened) return void socket.disconnect();
     const { room, state } = opened;
+    // 认证之后、连接之前在别的房间被批准入座。
+    const seated = seatedIn(key);
+    if (seated && seated !== opened) {
+      socket.emit("notice", refusals.已在其他房间);
+      return void socket.disconnect();
+    }
+    // 同一密钥在别的房间的连接（未入座的旁观或待审批申请）断开；同一房间内由 attach 顶号。
+    const previous = sockets.get(key);
+    sockets.set(key, socket);
+    if (previous && previous.data.room !== state.id) {
+      previous.emit("notice", "你已进入另一个房间，这里的连接已断开。");
+      previous.disconnect();
+    }
+    socket.on("disconnect", () => {
+      if (sockets.get(key) === socket) sockets.delete(key);
+    });
     const isHost = () => rooms.get(state.id) === opened && room.seatOf(key) === 0;
     socket.on("rotate", () => {
       if (!isHost()) return void socket.emit("notice", "只有房主可以换邀请码。");

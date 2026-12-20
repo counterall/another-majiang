@@ -23,6 +23,7 @@ type Client = {
   states: Snapshot[];
   notices: string[];
   refused?: string;
+  refusedRoom?: string;
   last: () => Snapshot | undefined;
 };
 
@@ -43,8 +44,9 @@ async function serve(options: Partial<CloudConfig> = {}, dataDir = mkdtempSync(`
     const result: Client = { client, states: [], notices: [], last: () => result.states.at(-1) };
     client.on("state", s => result.states.push(s));
     client.on("notice", m => result.notices.push(m));
-    client.on("connect_error", (error: Error & { data?: { reason?: string } }) => {
+    client.on("connect_error", (error: Error & { data?: { reason?: string; room?: string } }) => {
       result.refused = error.data?.reason ?? error.message;
+      result.refusedRoom = error.data?.room;
     });
     return result;
   };
@@ -166,6 +168,48 @@ test("房间上限、每个密钥只建一个房间、邀请码校验", async ()
     assert.equal(guest.last()?.me, null);
     assert.equal(guest.last()?.invite, undefined);
     assert.deepEqual(guest.last()?.levels, ["普通", "困难"]);
+  } finally {
+    await c.close();
+  }
+});
+
+test("每人同时只在一个房间：入座后不能进别的房间或建房，未入座的连接换房时断开", async () => {
+  const c = await serve();
+  try {
+    const a = await c.host(1);
+    const b = await c.host(2);
+    const roomA = a.last()!.invite!.room;
+    const inviteB = b.last()!.invite!;
+    // 房主不能以客人身份进别的房间。
+    const hostElsewhere = c.connectAs({ key: key(1), ...inviteB });
+    await until(() => !!hostElsewhere.refused);
+    assert.equal(hostElsewhere.refused, "已在其他房间");
+    assert.equal(hostElsewhere.refusedRoom, roomA);
+
+    // 在 A 入座的客人：不能进 B，也不能用口令建房；凭密钥回 A 照常。
+    const guest = await seat(c, a, 3, "小王");
+    const toB = c.connectAs({ key: key(3), ...inviteB });
+    const create = c.connectAs({ key: key(3), passphrase });
+    await until(() => !!toB.refused && !!create.refused);
+    assert.deepEqual([toB.refused, create.refused], ["已在其他房间", "已在其他房间"]);
+    assert.equal(toB.refusedRoom, roomA);
+    assert.ok(guest.client.connected);
+
+    // 大厅里离座后就可以进 B。
+    guest.client.emit("release", guest.last()!.me!);
+    await until(() => guest.last()?.me === null);
+    const nowB = c.connectAs({ key: key(3), ...inviteB });
+    await until(() => !!nowB.last() || !!nowB.refused);
+    assert.equal(nowB.refused, undefined);
+
+    // 未入座的连接（含待审批申请）在进入另一个房间时被断开，申请随之清除。
+    await until(() => !guest.client.connected);
+    assert.ok(guest.notices.includes("你已进入另一个房间，这里的连接已断开。"));
+    nowB.client.emit("join", "小王");
+    await until(() => b.last()!.requests.length === 1);
+    const backA = c.connectAs({ key: key(3), room: roomA, code: a.last()!.invite!.code });
+    await until(() => !!backA.last());
+    await until(() => !nowB.client.connected && b.last()!.requests.length === 0);
   } finally {
     await c.close();
   }
