@@ -10,7 +10,7 @@
     "test:e2e": "node tests/table.mjs",
     "test:offline": "npm run build && node tests/table.mjs --offline",
     "build": "npm run typecheck && vite build",
-    "test": "node --test packages/*/*.test.ts apps/web/*.test.ts",
+    "test": "node --test packages/*/*.test.ts apps/web/*.test.ts apps/server/*.test.ts",
     "font": "node scripts/subset-font.ts",
     "simulate": "node packages/ai/simulate.ts",
     "arena": "node packages/ai/arena.ts",
