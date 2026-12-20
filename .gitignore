@@ -3,3 +3,4 @@ dist/
 .queyou/
 .queyou-cloud/
 dist-cloud-test-*/
+.env.cloud
