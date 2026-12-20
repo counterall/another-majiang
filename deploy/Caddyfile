@@ -1,0 +1,6 @@
+# 云端联机：Caddy 自动申请 HTTPS 证书，把 WebSocket 转给只监听本机的 Node 服务器。
+# 把下面的域名换成你的（deSEC 的 xxx.dedyn.io 或自己的域名），端口与 cloud.env 的 PORT 一致。
+# Caddy 会用真实客户端地址设置 X-Forwarded-For（不信任外来的同名头），服务器据此对口令错误限流。
+queyou.dedyn.io {
+	reverse_proxy 127.0.0.1:3000
+}
