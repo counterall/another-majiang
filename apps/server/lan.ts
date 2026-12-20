@@ -4,7 +4,10 @@ import { mkdirSync } from "node:fs";
 import { Server } from "socket.io";
 import sirv from "sirv";
 import type { Commands, Updates } from "../../packages/lan/protocol.ts";
-import { lanHeartbeat, loadRoom, openRoom, socketOptions } from "./room.ts";
+import { loadRoom, openRoom, socketOptions, type Heartbeat } from "./room.ts";
+
+// 局域网心跳很短，掉线能很快显示出来。
+export const lanHeartbeat: Heartbeat = { pingInterval: 3500, pingTimeout: 5000 };
 
 // 局域网服务器：一个房间，存档在 `<directory>/table.json`。房主必须从 127.0.0.1 连接。
 export function serve(port: number, directory: string, host = "0.0.0.0") {

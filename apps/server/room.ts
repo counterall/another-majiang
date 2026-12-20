@@ -47,8 +47,6 @@ export type RoomOptions = {
 type IO = Server<Commands, Updates>;
 
 export type Heartbeat = { pingInterval: number; pingTimeout: number };
-// 局域网心跳很短，掉线能很快显示出来。
-export const lanHeartbeat: Heartbeat = { pingInterval: 3500, pingTimeout: 5000 };
 // 各种联机服务器共用的 Socket.IO 选项；心跳按网络环境传入。
 export function socketOptions(heartbeat: Heartbeat) {
   return { transports: ["websocket" as const], ...heartbeat, maxHttpBufferSize: 4096 };
