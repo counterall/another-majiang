@@ -178,7 +178,7 @@ button:disabled { cursor: default }
 .win i {
   width: calc(var(--size) * .07); height: calc(var(--size) * .018); margin: calc(var(--size) * -.009) 0 0 0;
   border-radius: 1em; background: linear-gradient(90deg, transparent, var(--c)); box-shadow: 0 0 calc(var(--size) * .02) var(--c);
-  transform-origin: left center; animation: spark .9s ease-out both;
+  transform-origin: left center; animation: spark .9s ease-out forwards; /* 不用 both：延后的几簇在开始前保持隐藏 */
 }
 @keyframes spark {
   0% { opacity: 1; transform: translate(calc(var(--ox) * var(--size)), calc(var(--oy) * var(--size))) rotate(var(--a)) translateX(0) scaleX(.3) }

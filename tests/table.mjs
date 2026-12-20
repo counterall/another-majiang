@@ -225,8 +225,14 @@ function checkPops(pops, label) {
       assert.ok(Math.abs(pop.font - expected) <= .5,
         `${label}弹字字号 ${pop.font} 应为 clamp(34px, 10.5 * vmin, 92px) = ${expected}`);
     }
-    // 3D 对手的手牌在画布里，没有 DOM 外框可比，只校验在牌桌内。
-    if (!pop.target) continue;
+    // 3D 对手的手牌在画布里，没有 DOM 外框可比：只校验方向（右家在右半边、左家在左半边、对家在上半边）。
+    if (!pop.target) {
+      const [x, y] = pop.center;
+      if (pop.seat === "s1") assert.ok(x > pop.rootWidth / 2, `${label} s1 ${pop.text} 应在右半边：${Math.round(x)}`);
+      if (pop.seat === "s3") assert.ok(x < pop.rootWidth / 2, `${label} s3 ${pop.text} 应在左半边：${Math.round(x)}`);
+      if (pop.seat === "s2") assert.ok(y < pop.rootHeight / 2, `${label} s2 ${pop.text} 应在上半边：${Math.round(y)}`);
+      continue;
+    }
     const [x, y] = pop.target;
     const margin = pop.kind === "win" ? pop.width / 2 : .7 * pop.font;
     const clamp = (v, max) => Math.min(Math.max(v, margin), max - margin);

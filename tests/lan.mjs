@@ -434,7 +434,7 @@ async function buttons() {
     const row = page.locator("article .reveal");
     await row.waitFor();
     await page.waitForFunction(() => window.reveals.length > 0);
-    await page.waitForFunction(() => window.removed.length > 0);
+    await page.waitForFunction(() => window.removed.some(item => item.text === "自摸"));
     const events = await page.evaluate(() => ({ pops: window.pops, reveals: window.reveals, removed: window.removed }));
     const selfPop = events.pops.find(pop => pop.text === "自摸");
     assert.ok(selfPop, "自摸后应先在胡牌者手牌中间放烟花彩带");
@@ -450,7 +450,7 @@ async function buttons() {
     assert.ok(Math.abs(cx - hx) <= 2, `烟花横向应对准手牌中心：${Math.round(cx)} / ${Math.round(hx)}`);
     assert.ok(Math.abs(cy - Math.min(hy, 390 - selfPop.box.height / 2)) <= 2,
       `烟花纵向应对准手牌中心（夹紧在屏幕内）：${Math.round(cy)} / ${Math.round(hy)}`);
-    const shown = events.removed[0].time - selfPop.time;
+    const shown = events.removed.find(item => item.text === "自摸").time - selfPop.time;
     assert.ok(shown >= 1400 && shown <= 2500, `烟花彩带应播放约 1.5 秒后移除：${Math.round(shown)}ms`);
     const delay = events.reveals[0] - selfPop.time;
     assert.ok(delay >= 1400 && delay <= 3000,

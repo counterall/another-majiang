@@ -304,14 +304,20 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
   const board = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const main = board.current!;
-    const place = () => placePops(main, immersive ? scene.current?.anchors() : undefined);
+    const place = () => placePops(main, immersive ? scene.current?.anchors() ?? [] : undefined);
     place();
     const observer = new ResizeObserver(place);
     observer.observe(main);
+    // 与 3D 重绘相同：旋转只改安全区时 main 尺寸不变，footer 手牌仍会移动。
+    const orientation = screen.orientation;
     window.addEventListener("resize", place);
+    window.addEventListener("orientationchange", place);
+    orientation?.addEventListener("change", place);
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", place);
+      window.removeEventListener("orientationchange", place);
+      orientation?.removeEventListener("change", place);
     };
   });
 

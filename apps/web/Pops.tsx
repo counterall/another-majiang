@@ -9,16 +9,16 @@ const next = () => (noise = (Math.imul(noise, 1664525) + 1013904223) >>> 0) / 2 
 // 主题的金色和红色。
 const colors = ["var(--accent)", "var(--metal-2)", "#e8382d", "var(--metal-1)", "#ff6a4d"];
 // 三簇烟花：中心相对动画框的偏移（框边长的比例）与开始时间（秒）。每簇 0.9 秒，最后一簇在 1.4 秒前放完。
-const bursts = [{ x: 0, y: -.12, delay: 0 }, { x: -.24, y: .04, delay: .25 }, { x: .23, y: -.02, delay: .5 }];
+const bursts = [{ x: 0, y: -.12, delay: 0 }, { x: -.2, y: .04, delay: .25 }, { x: .19, y: -.02, delay: .5 }];
 const sparks = bursts.flatMap((burst, i) => Array.from({ length: 14 }, (_, j) => ({
-  "--ox": burst.x, "--oy": burst.y, "--a": `${j * 360 / 14 + next() * 12}deg`, "--d": .17 + next() * .1,
+  "--ox": burst.x, "--oy": burst.y, "--a": `${j * 360 / 14 + next() * 12}deg`, "--d": .14 + next() * .08,
   "--c": colors[(i + j) % colors.length], animationDelay: `${burst.delay}s`,
 }) as CSSProperties));
-// 彩带：从中心向上散开再旋转飘落，1.5 秒内淡出。
+// 彩带：从中心向上散开再旋转飘落，1.5 秒内淡出。粒子（含烟花）都留在半个框以内，夹紧到屏幕边时也不被裁掉。
 const ribbons = Array.from({ length: 24 }, (_, i) => {
   const delay = next() * .15;
   return {
-    "--rx": (next() - .5) * .9, "--ry": -.2 - next() * .25, "--fall": .45 + next() * .3, "--drift": (next() - .5) * .2,
+    "--rx": (next() - .5) * .7, "--ry": -.2 - next() * .25, "--fall": .4 + next() * .25, "--drift": (next() - .5) * .2,
     "--spin": `${(next() > .5 ? 1 : -1) * (360 + next() * 540)}deg`, "--c": colors[i % colors.length],
     animationDelay: `${delay}s`, animationDuration: `${1.5 - delay}s`,
   } as CSSProperties;
