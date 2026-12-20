@@ -60,8 +60,8 @@ async function checkNav(page) {
     // 牌面要真的画出来：3D 模式的提示区样式曾把按钮里的牌面也当作状态胶囊处理。
     shown: [...b.querySelectorAll(".face")].every(f => f.checkVisibility() && f.offsetWidth > 4),
     picks: b.querySelectorAll(".face.pick").length,
-    // 牌间距：相邻两张牌的布局间隔（按钮里的牌横排）。
-    gaps: [...b.querySelectorAll(".face")].slice(1).map(f => f.offsetLeft - f.previousElementSibling.offsetLeft - f.previousElementSibling.offsetWidth),
+    // 牌间距取按钮（flex）的 column-gap：offsetLeft 取整，不够精确。
+    gap: parseFloat(getComputedStyle(b).columnGap),
     inChi: !!b.closest(".chi"),
     font: parseFloat(getComputedStyle(b).fontSize), height: (b.closest(".chi") ?? b).offsetHeight,
   })));
@@ -91,7 +91,7 @@ async function checkNav(page) {
       assert.ok(Math.abs(width - handWidth * .8) <= 1,
         `${kind} 按钮牌面宽度 ${width} 应约为手牌 ${handWidth} 的 80%`);
     }
-    for (const gap of b.gaps) assert.ok(gap >= handWidth * .8 * .06, `${kind} 按钮牌间距 ${gap} 应不小于牌宽的 6%`);
+    if (b.faces > 1) assert.ok(b.gap >= handWidth * .8 * .06, `${kind} 按钮牌间距 ${b.gap} 应不小于牌宽的 6%`);
     if (kind !== "吃") assert.equal(b.text, kind, "按钮文字只有动作名");
     assert.ok(b.height >= 43.5, `${kind} 按钮（「吃」框）至少 44px 高，实际 ${b.height}`);
     assert.ok(b.hidden, "按钮里的牌面应对读屏隐藏");
@@ -200,9 +200,7 @@ async function checkReveal(page) {
     return items.map(row => ({
       expected: Math.max(21, Math.min(4.8 * vmin, 45)),
       widths: [...row.querySelectorAll(".face")].map(f => f.offsetWidth),
-      gaps: [...row.querySelectorAll(".group")].flatMap(g => [...g.children].slice(1)
-        .filter(f => f.offsetTop === f.previousElementSibling.offsetTop)
-        .map(f => f.offsetLeft - f.previousElementSibling.offsetLeft - f.previousElementSibling.offsetWidth)),
+      gaps: [...row.querySelectorAll(".group")].map(g => parseFloat(getComputedStyle(g).columnGap)),
     }));
   });
   for (const { expected, widths, gaps } of rows) {
