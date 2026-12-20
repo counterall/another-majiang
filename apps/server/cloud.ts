@@ -95,8 +95,20 @@ export function serveCloud(config: CloudConfig) {
   });
   const io = new Server<Commands, Updates>(http, {
     ...socketOptions(config.heartbeat ?? cloudHeartbeat),
-    allowRequest: (req, done) => done(null, req.headers.origin === config.origin),
+    allowRequest: (req, done) => {
+      const allowed = req.headers.origin === config.origin;
+      if (!allowed) refusedOrigin(req.headers.origin);
+      done(null, allowed);
+    },
   });
+  // 来源不符时浏览器只看到「无法连接」，在服务器日志里说明原因；每个来源只记一次，最多 20 个，免得被扫描刷屏。
+  const refusedOrigins = new Set<string>();
+  function refusedOrigin(origin: string | undefined) {
+    const shown = origin ?? "（无）";
+    if (refusedOrigins.has(shown) || refusedOrigins.size >= 20) return;
+    refusedOrigins.add(shown);
+    console.warn(`拒绝连接：网页来源 ${shown} 与 ORIGIN ${config.origin} 不一致。`);
+  }
   const rooms = new Map<string, Opened>();
   // IP → 口令输错的时间。
   const failures = new Map<string, number[]>();
