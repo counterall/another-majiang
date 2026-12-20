@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
-import { mkdirSync, readdirSync, rmSync } from "node:fs";
+import { isIPv6 } from "node:net";
+import { mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { Server, type Socket } from "socket.io";
 import { protocolVersion, type Commands, type Refusal, type Updates } from "../../packages/lan/protocol.ts";
 import { loadRoom, newRoom, openRoom, socketOptions, type Heartbeat, type RoomState } from "./room.ts";
@@ -64,6 +65,18 @@ function clientIp(req: IncomingMessage) {
   return last || req.socket.remoteAddress || "";
 }
 
+// 限流按「来源」计：IPv4 按单个地址，IPv6 按 /64 前缀（一个用户通常拥有整个 /64，可以随意换地址）。
+export function limitKey(ip: string) {
+  const mapped = ip.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i)?.[1];
+  if (mapped) return mapped;
+  if (!isIPv6(ip)) return ip;
+  const [head, tail = ""] = ip.toLowerCase().split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const groups = ip.includes("::") ? [...left, ...Array(8 - left.length - right.length).fill("0"), ...right] : left;
+  return `${groups.slice(0, 4).map(g => g.replace(/^0+(?=.)/, "")).join(":")}::/64`;
+}
+
 const digest = (text: string) => createHash("sha256").update(text).digest();
 
 // 云端联机服务器：多个房间，建房要共享口令，加入要邀请码。只提供 Socket.IO，网页在 GitHub Pages。
@@ -120,15 +133,26 @@ export function serveCloud(config: CloudConfig) {
   for (const name of readdirSync(directory)) {
     const id = name.match(/^([a-f0-9]{8})\.json$/)?.[1];
     if (!id) continue;
-    const state = loadRoom(`${directory}/${name}`) as CloudRoom;
-    state.id = id;
-    if (typeof state.code !== "string" || !codePattern.test(state.code)) state.code = newCode();
-    if (!state.players[0]) {
+    let state: CloudRoom;
+    try {
+      state = loadRoom(`${directory}/${name}`) as CloudRoom;
+    } catch (error) {
+      // 读不了的存档改名留着排查，不让服务反复崩溃重启。
+      console.error(`无法读取房间存档 ${name}，已改名为 ${name}.bad`, error);
+      renameSync(`${directory}/${name}`, `${directory}/${name}.bad`);
+      continue;
+    }
+    if (!state.players?.[0]) {
       // 没有房主的存档无法使用。
       rmSync(`${directory}/${name}`, { force: true });
       continue;
     }
-    open(state);
+    state.id = id;
+    const valid = typeof state.code === "string" && codePattern.test(state.code);
+    if (!valid) state.code = newCode();
+    const { room } = open(state);
+    // 补上的邀请码立即存档，否则再次重启又会变。
+    if (!valid) room.refresh();
   }
 
   const hostedBy = (key: string) => [...rooms.values()].find(r => r.state.players[0]?.key === key);
@@ -154,7 +178,7 @@ export function serveCloud(config: CloudConfig) {
     if (typeof auth.key !== "string" || !keyPattern.test(auth.key)) return next(refuse("身份无效"));
     const key: string = auth.key;
     if ("passphrase" in auth) {
-      const ip = clientIp(socket.request);
+      const ip = limitKey(clientIp(socket.request));
       const now = Date.now();
       if (limited(ip, now)) return next(refuse("尝试过多"));
       if (!matches(auth.passphrase, passphrase)) {

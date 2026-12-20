@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { io as connect, type Socket } from "socket.io-client";
 import { protocolVersion, type Commands, type Snapshot, type Updates } from "../../packages/lan/protocol.ts";
-import { configFromEnv, serveCloud, type CloudConfig } from "./cloud.ts";
+import { configFromEnv, limitKey, serveCloud, type CloudConfig } from "./cloud.ts";
 
 const key = (n: number) => n.toString(16).padStart(48, "0");
 const origin = "https://pages.example";
@@ -87,6 +87,16 @@ test("configFromEnv 校验口令长度、房间上限和源", () => {
   for (const ORIGIN of [undefined, "https://pages.example/", "pages.example", "https://a/b"])
     assert.throws(() => configFromEnv({ ...env, ORIGIN }), /ORIGIN/);
   assert.throws(() => configFromEnv({ ...env, PORT: "x" }), /PORT/);
+});
+
+test("限流来源：IPv4 按地址，IPv6 按 /64", () => {
+  assert.equal(limitKey("1.2.3.4"), "1.2.3.4");
+  assert.equal(limitKey("::ffff:1.2.3.4"), "1.2.3.4");
+  assert.equal(limitKey("2001:db8:0:1:aaaa::1"), "2001:db8:0:1::/64");
+  assert.equal(limitKey("2001:DB8:0000:0001:bbbb:cccc:dddd:eeee"), "2001:db8:0:1::/64");
+  assert.equal(limitKey("2001:db8::1"), "2001:db8:0:0::/64");
+  assert.equal(limitKey("::1"), "0:0:0:0::/64");
+  assert.equal(limitKey(""), "");
 });
 
 test("握手校验版本、身份、Origin 和口令，口令错误按 IP 限流", async () => {
@@ -178,12 +188,13 @@ test("邀请、审批、开局出牌；云端电脑只能选普通/困难", asyn
 
     host.client.emit("start");
     await until(() => !!host.last()?.table && !!guest.last()?.table);
-    // 庄家（房主）先出第一张牌。
+    // 庄家（房主）先出第一张牌：牌局进入响应阶段或下一家，版本递增。
+    // （打出的牌要等响应窗口关闭才进牌河，客人或电脑可能吃碰，所以不看牌河。）
     const revision = host.last()!.revision;
-    const river = () => host.last()!.table!.rivers[0].length;
-    assert.equal(river(), 0);
     host.client.emit("move", revision, 0);
-    await until(() => river() === 1);
+    await until(() => host.last()!.revision > revision);
+    const phase = host.last()!.table!.phase;
+    assert.ok(!(phase.kind === "出牌" && phase.seat === 0));
   } finally {
     await c.close();
   }
@@ -321,5 +332,24 @@ test("重启后恢复房间与牌局，并重新开始无人计时", async () =>
     }
   } finally {
     rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("恢复时跳过读不了的存档和没有房主的存档，补上的邀请码立即存档", async () => {
+  const dataDir = mkdtempSync(`${tmpdir()}/queyou-cloud-`);
+  mkdirSync(`${dataDir}/rooms`);
+  writeFileSync(`${dataDir}/rooms/0000000a.json`, "{ 坏的");
+  writeFileSync(`${dataDir}/rooms/0000000b.json`, JSON.stringify({ players: [null, null, null, null], revision: 0 }));
+  writeFileSync(`${dataDir}/rooms/0000000c.json`, JSON.stringify({ players: [{ key: key(1), name: "房主" }, null, null, null], revision: 0 }));
+  const c = await serve({}, dataDir);
+  try {
+    assert.deepEqual(c.files().sort(), ["0000000a.json.bad", "0000000c.json"]);
+    const code = JSON.parse(readFileSync(`${dataDir}/rooms/0000000c.json`, "utf8")).code;
+    assert.match(code, /^[a-f0-9]{32}$/);
+    const host = c.connectAs({ key: key(1), room: "0000000c", code: "0".repeat(32) });
+    await until(() => !!host.last());
+    assert.deepEqual(host.last()?.invite, { room: "0000000c", code });
+  } finally {
+    await c.close();
   }
 });
