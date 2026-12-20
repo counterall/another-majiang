@@ -353,3 +353,105 @@ test("恢复时跳过读不了的存档和没有房主的存档，补上的邀�
     await c.close();
   }
 });
+
+test("缺少版本号按版本不符拒绝；除普通/困难外的难度都被拒，设置不变", async () => {
+  const c = await serve();
+  try {
+    const noVersion = c.connectAs({ key: key(1), passphrase, version: undefined });
+    await until(() => !!noVersion.refused);
+    assert.equal(noVersion.refused, "版本不符");
+
+    const host = await c.host(1);
+    const before = structuredClone(host.last()!.profiles);
+    for (const level of ["新手", "专家", "大师", "随便"]) host.client.emit("configure", 1, { level, style: "均衡" } as never);
+    await until(() => host.notices.length === 4);
+    assert.deepEqual(host.notices, Array(4).fill("无法修改电脑设置。"));
+    host.client.emit("configure", 1, { level: "普通", style: "均衡" });
+    await until(() => host.last()?.profiles[1].style === "均衡");
+    assert.equal(host.last()?.profiles[1].level, "普通");
+    assert.deepEqual(host.last()?.profiles[2], before[2]);
+  } finally {
+    await c.close();
+  }
+});
+
+test("口令限流：正确口令不计次，窗口过后可以再试，被限流的 IP 仍可凭邀请码加入", async () => {
+  const c = await serve({ attempts: { limit: 2, window: 400 } });
+  const ip = { "x-forwarded-for": "3.3.3.3" };
+  try {
+    const host = await c.host(1, ip);
+    assert.equal(host.refused, undefined);
+    const again = await c.host(1, ip);
+    assert.equal(again.refused, undefined);
+
+    for (let i = 0; i < 2; i++) {
+      const wrong = c.connectAs({ key: key(2), passphrase: "wrong passphrase" }, ip);
+      await until(() => !!wrong.refused);
+      assert.equal(wrong.refused, "口令错误");
+    }
+    const blocked = await c.host(2, ip);
+    assert.equal(blocked.refused, "尝试过多");
+    // 邀请码不限流：同一 IP 仍可加入。
+    const guest = c.connectAs({ key: key(3), ...again.last()!.invite! }, ip);
+    await until(() => !!guest.last());
+    assert.equal(guest.refused, undefined);
+
+    await wait(500);
+    const later = await c.host(2, ip);
+    assert.equal(later.refused, undefined);
+    assert.equal(later.last()?.me, 0);
+  } finally {
+    await c.close();
+  }
+});
+
+test("还有人连接（哪怕只剩未入座的客人）时不关闭；没有牌局的房间同样到时关闭并空出名额", async () => {
+  const c = await serve({ rooms: 1, idle: 300 });
+  try {
+    const host = await c.host(1);
+    const { room, code } = host.last()!.invite!;
+    const watcher = c.connectAs({ key: key(2), room, code });
+    await until(() => !!watcher.last());
+    host.client.disconnect();
+    await wait(600);
+    assert.ok(watcher.client.connected);
+    assert.deepEqual(c.files(), [`${room}.json`]);
+    assert.equal((await c.host(3)).refused, "房间已满");
+
+    // 最后一个连接离开后到时关闭，名额空出。
+    watcher.client.disconnect();
+    await until(() => c.files().length === 0, 3000);
+    const next = await c.host(3);
+    assert.equal(next.refused, undefined);
+    assert.notEqual(next.last()?.invite?.room, room);
+  } finally {
+    await c.close();
+  }
+});
+
+test("换过的邀请码写入存档，重启后旧链接仍然失效", async () => {
+  const first = await serve();
+  const { dataDir } = first;
+  try {
+    const host = await first.host(1);
+    const old = host.last()!.invite!;
+    host.client.emit("rotate");
+    await until(() => !!host.last()?.invite && host.last()!.invite!.code !== old.code);
+    const fresh = host.last()!.invite!;
+    assert.equal(JSON.parse(readFileSync(`${dataDir}/rooms/${old.room}.json`, "utf8")).code, fresh.code);
+    await first.stop();
+
+    const second = await serve({}, dataDir);
+    try {
+      const stale = second.connectAs({ key: key(2), ...old });
+      const ok = second.connectAs({ key: key(3), ...fresh });
+      await until(() => !!stale.refused && !!ok.last());
+      assert.equal(stale.refused, "邀请失效");
+      assert.equal(ok.last()?.me, null);
+    } finally {
+      await second.stop();
+    }
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});
