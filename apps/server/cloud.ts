@@ -33,7 +33,7 @@ export type CloudConfig = {
   // 每个 IP 在 `window` 毫秒内最多输错几次口令。
   attempts?: { limit: number; window: number };
   heartbeat?: Heartbeat;
-  // 只监听本机，由 Caddy 反向代理并提供 HTTPS。
+  // 监听地址，默认只监听本机，由 Caddy 反向代理并提供 HTTPS；本地让局域网设备测试时设为 0.0.0.0。
   host?: string;
 };
 
@@ -47,7 +47,9 @@ export function configFromEnv(env: NodeJS.ProcessEnv): CloudConfig {
   if (![1, 2, 3].includes(rooms)) throw new Error("ROOMS 只能是 1、2 或 3。");
   if (!/^https?:\/\/[^/]+$/.test(origin)) throw new Error("ORIGIN 必须是网页的源，如 https://name.github.io（末尾不带 /）。");
   if ([...passphrase].length < 12) throw new Error("PASSPHRASE 至少 12 位。");
-  return { port, origin, passphrase, rooms, dataDir: env.DATA_DIR || ".queyou-cloud" };
+  const config: CloudConfig = { port, origin, passphrase, rooms, dataDir: env.DATA_DIR || ".queyou-cloud" };
+  if (env.HOST) config.host = env.HOST;
+  return config;
 }
 
 type CloudRoom = RoomState & { id: string; code: string };
@@ -279,5 +281,5 @@ if (import.meta.main) {
     process.exit(1);
   }
   const { http } = serveCloud(config);
-  http.on("listening", () => console.log(`云端联机服务器在 127.0.0.1:${config.port}，房间上限 ${config.rooms}。`));
+  http.on("listening", () => console.log(`云端联机服务器在 ${config.host ?? "127.0.0.1"}:${config.port}，房间上限 ${config.rooms}。`));
 }

@@ -177,7 +177,10 @@ export function Lan({ mode, Board }: Props) {
         <p>扫码加入，或把邀请链接发给朋友</p>
         <input aria-label="邀请链接" readOnly value={invite} onFocus={e => e.currentTarget.select()}/>
         <div>
-          <button onClick={() => void navigator.clipboard?.writeText(invite).then(() => notify("邀请链接已复制。"), () => notify("复制失败，请长按链接手动复制。"))}>复制链接</button>
+          <button onClick={() => navigator.clipboard
+            // 非 HTTPS 的局域网地址没有剪贴板接口。
+            ? void navigator.clipboard.writeText(invite).then(() => notify("邀请链接已复制。"), () => notify("复制失败，请长按链接手动复制。"))
+            : notify("复制失败，请长按链接手动复制。")}>复制链接</button>
           <button onClick={() => socket.emit("rotate")}>换邀请码</button>
           {dissolving ? <>
             <button className="gold" onClick={() => socket.emit("dissolve")}>确认解散</button>

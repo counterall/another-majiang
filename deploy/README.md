@@ -16,7 +16,8 @@ Node 只监听 `127.0.0.1`，前面由 Caddy 自动申请 HTTPS 证书并反向�
 | `ORIGIN` | 网页的源，如 `https://counterall.github.io`（末尾不带 `/`）。其他来源的连接一律拒绝。 |
 | `PASSPHRASE` | 建房口令，至少 12 位，否则拒绝启动。同一 IP 10 分钟内输错 5 次会暂时被拒。 |
 | `ROOMS` | 房间上限，只能是 1、2 或 3，默认 2。 |
-| `PORT` | 监听端口（只在 127.0.0.1），默认 3000。 |
+| `PORT` | 监听端口，默认 3000。 |
+| `HOST` | 监听地址，默认 `127.0.0.1`。服务器上不要设（由 Caddy 代理）；只在本地让局域网设备测试时设为 `0.0.0.0`。 |
 | `DATA_DIR` | 存档目录，默认 `.queyou-cloud`；服务文件里设为 `/var/lib/queyou-cloud`。 |
 
 房间里没有任何人连接满 30 分钟就会关闭并删除存档；30 分钟内回来可以接着打。云端电脑只有普通/困难。
@@ -27,13 +28,25 @@ Node 只监听 `127.0.0.1`，前面由 Caddy 自动申请 HTTPS 证书并反向�
 
 ```sh
 cp .env.cloud.example .env.cloud   # 第一次；按需改口令
-npm run cloud:local                # 终端 A：云端服务器，127.0.0.1:3000
-npm run web:cloud                  # 终端 B：带云端入口构建网页并在 127.0.0.1:4173 预览
+npm run cloud:local                # 终端 A：云端服务器，端口 3000
+npm run web:cloud                  # 终端 B：带云端入口构建网页，在端口 4173 预览
 ```
 
 房主打开 <http://127.0.0.1:4173/?cloud> 输入口令建房；客人用无痕窗口或另一个浏览器打开邀请链接
 （同一浏览器的标签页共用身份密钥，会被当成同一个人）。必须用 `127.0.0.1`，不要用 `localhost`：`ORIGIN` 逐字比较。
-服务器只监听本机，手机连不上。存档在 `.queyou-cloud/`，测完可以删掉。
+存档在 `.queyou-cloud/`，测完可以删掉。
+
+### 让局域网设备一起测
+
+1. 查这台电脑的局域网 IP（macOS：`ipconfig getifaddr en0`；Linux：`hostname -I`；Windows：`ipconfig`），如 `192.168.1.23`。
+2. 改 `.env.cloud`：`ORIGIN=http://192.168.1.23:4173`、`VITE_CLOUD_URL=http://192.168.1.23:3000`、`HOST=0.0.0.0`。
+3. 重启 `cloud:local`，重跑 `web:cloud`（`VITE_CLOUD_URL` 是构建时打进网页的）。
+4. **所有设备（包括这台电脑）**都打开 `http://192.168.1.23:4173/?cloud`；用 `127.0.0.1` 打开会被拒。
+   手机扫房主页面的二维码即可加入。
+
+连不上时检查防火墙是否放行 TCP 3000 和 4173，以及设备是否连在同一个网络（访客 Wi-Fi 常常互相隔离）。
+局域网 IP 变了要改 `.env.cloud` 并重跑两个脚本。这时网页不是 HTTPS：不会注册离线缓存，「复制链接」用不了（长按链接手动复制）。
+`web:cloud` 的预览始终对局域网开放（只是静态网页）；服务器是否对局域网开放由 `HOST` 决定。
 
 `.env.cloud` 不叫 `.env`/`.env.local`，是因为 Vite 平时的构建会自动读那两个文件，会把云端入口带进 `test:e2e`/`test:offline`；
 `--mode cloud` 只在 `web:cloud` 里读它，而且只把 `VITE_` 开头的变量打进网页。`web:cloud` 会覆盖 `dist/`。
