@@ -34,11 +34,16 @@ Node 只监听 `127.0.0.1`，前面由 Caddy 自动申请 HTTPS 证书并反向�
 
 ## 2. 域名
 
-### deSEC 免费域名
+### DuckDNS 免费域名
 
-1. 在 <https://desec.io> 注册账号，新建一个 `xxx.dedyn.io` 域名。
-2. 在该域名下添加一条 **A 记录**：子域名留空，值为云服务器的公网 IP。云服务器 IP 固定，所以不需要动态 DNS。
-3. 等几分钟后 `ping xxx.dedyn.io` 能解析到服务器 IP 即可。
+（deSEC 已停止免费域名申请，改用 DuckDNS。）
+
+1. 打开 <https://www.duckdns.org>，用 GitHub 等账号登录。
+2. 在 domains 里填一个名字（如 `queyou`）点 add domain，得到 `queyou.duckdns.org`。
+3. 在这个域名的 current ip 一栏填云服务器的**公网 IP**，点 update ip。云服务器 IP 固定，填一次就行，不需要装动态 DNS 脚本。
+4. 等一两分钟后 `ping queyou.duckdns.org` 能解析到服务器 IP 即可。
+
+DuckDNS 偶尔会有解析故障，玩家这时连不上；长期用建议换成自己的域名（见下）。
 
 ### 换成自己的域名
 
@@ -88,7 +93,7 @@ sudo systemctl reload caddy
 检查：
 
 ```sh
-curl https://xxx.dedyn.io/health     # 应输出 ok
+curl https://xxx.duckdns.org/health     # 应输出 ok
 journalctl -u queyou-cloud -f        # 服务器日志
 journalctl -u caddy -f               # 证书申请失败时看这里（多半是安全组没开 80/443 或 A 记录没生效）
 ```
@@ -96,8 +101,10 @@ journalctl -u caddy -f               # 证书申请失败时看这里（多半�
 ## 5. 网页端
 
 在 GitHub 仓库 Settings → Secrets and variables → Actions → Variables 新建仓库变量
-`VITE_CLOUD_URL`，值为 `https://xxx.dedyn.io`，然后重新部署 Pages。没设这个变量时菜单里不显示「云端联机」。
-（网页端的「云端联机」入口在下一个 PR 中加入，之前设置这个变量没有影响。）
+`VITE_CLOUD_URL`，值为 `https://xxx.duckdns.org`，然后重新部署 Pages（Actions → Deploy to GitHub Pages → Run workflow）。没设这个变量时菜单里不显示「云端联机」。
+
+使用：单机对局中点右上角菜单 →「云端联机」，输入建房口令建房；把房间里的二维码或邀请链接发给朋友，
+朋友填昵称申请、你同意后开局。房主可以「换邀请码」（旧链接立即失效）或「解散房间」。
 
 ## 更新
 

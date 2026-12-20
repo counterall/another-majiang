@@ -31,6 +31,8 @@ jobs:
       - run: npm run build
         env:
           BASE_PATH: ${{ steps.pages.outputs.base_path }}/
+          # 云端联机服务器地址（仓库变量，如 https://xxx.duckdns.org）；没设时不显示「云端联机」入口。
+          VITE_CLOUD_URL: ${{ vars.VITE_CLOUD_URL }}
       - uses: actions/upload-pages-artifact@v4
         with:
           path: dist

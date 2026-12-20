@@ -2,3 +2,4 @@ node_modules/
 dist/
 .queyou/
 .queyou-cloud/
+dist-cloud-test-*/
