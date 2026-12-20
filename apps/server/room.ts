@@ -5,7 +5,7 @@ import type { Server, Socket } from "socket.io";
 import type { Replay } from "../../packages/engine/replay.ts";
 import { decide } from "../../packages/ai/bot.ts";
 import { thinkingDelay } from "../../packages/ai/single.ts";
-import { levels, styles, usesSearch } from "../../packages/ai/profile.ts";
+import { levels, styles, usesSearch, type Profile } from "../../packages/ai/profile.ts";
 import { legalActions, nextDealer, play, startRound, type Action, type Round } from "../../packages/engine/round.ts";
 import { botView } from "../../packages/engine/view.ts";
 import { seats, tableView } from "../../packages/engine/table.ts";
@@ -25,11 +25,14 @@ export type RoomState = {
   revision: number;
 };
 
+// 没有任何人入座的新房间。
+export function newRoom(): RoomState {
+  return { players: [null, null, null, null], profiles: structuredClone(defaults), revision: 0, voices: shuffleVoices(), dealer: 0 };
+}
+
 // 读回存档并给旧版存档缺少的字段补默认值；文件不存在时返回空房间。
 export function loadRoom(file: string): RoomState {
-  const room: RoomState = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {
-    players: [null, null, null, null], profiles: structuredClone(defaults), revision: 0, voices: shuffleVoices(), dealer: 0,
-  };
+  const room: RoomState = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : newRoom();
   room.voices ??= shuffleVoices();
   // 旧版 table.json 没有庄家字段。
   room.dealer ??= 0;
@@ -42,6 +45,12 @@ export type RoomOptions = {
   file: string;
   // 只发给房主（0 号座位）的邀请地址。
   urls?: () => string[];
+  // 云端：只发给房主的房间号与邀请码。
+  invite?: () => { room: string; code: string };
+  // 允许的电脑难度（云端只有普通/困难）；不传时全部可选。
+  levels?: readonly Profile["level"][];
+  // 本房间在线连接数变化时调用（云端据此计算无人连接的时间）。
+  presence?: (online: number) => void;
 };
 
 type IO = Server<Commands, Updates>;
@@ -55,6 +64,9 @@ export function socketOptions(heartbeat: Heartbeat) {
 // 一张牌桌：座位、申请、电脑决策和对局。连接表和所有消息都只属于本房间。
 export function openRoom(io: IO, room: RoomState, options: RoomOptions) {
   const { file } = options;
+  const allowed = options.levels ?? levels;
+  // 关闭后不再存档、广播或推演（云端解散时存档随后被删除）。
+  let closed = false;
   // 本机密钥 → 当前连接的 socket id。
   const connections = new Map<string, string>();
   const pending = new Map<string, Player>();
@@ -83,6 +95,7 @@ export function openRoom(io: IO, room: RoomState, options: RoomOptions) {
         profiles: room.profiles, voices: room.voices, waiting: pending.has(id),
         requests: me === 0 ? Array.from(pending, ([id, p]) => ({ id, name: p.name })) : [],
         urls: me === 0 ? options.urls?.() ?? [] : [], playing: !!room.round, revision: room.revision,
+        invite: me === 0 ? options.invite?.() : undefined, levels: options.levels && [...options.levels],
         table: room.round && me !== undefined ? tableView(room.round, me) : undefined,
         replay: room.round?.phase.kind === "结束" && me !== undefined ? room.records?.[me] : undefined,
       });
@@ -91,6 +104,7 @@ export function openRoom(io: IO, room: RoomState, options: RoomOptions) {
 
   function update() {
     stopDecision();
+    if (closed) return;
     writeFileSync(`${file}.tmp`, JSON.stringify(room), { mode: 0o600 });
     renameSync(`${file}.tmp`, file);
     broadcast();
@@ -135,6 +149,7 @@ export function openRoom(io: IO, room: RoomState, options: RoomOptions) {
     const previous = connections.get(key);
     connections.set(key, socket.id);
     if (previous) io.sockets.sockets.get(previous)?.disconnect();
+    else options.presence?.(connections.size);
     const reject = (message: string) => socket.emit("notice", message);
     const isHost = () => seatOf(key) === 0;
 
@@ -177,7 +192,7 @@ export function openRoom(io: IO, room: RoomState, options: RoomOptions) {
     });
     socket.on("configure", (seat, profile) => {
       if (!isHost() || room.round || !seats.includes(seat) || !seat || room.players[seat] ||
-          !levels.includes(profile?.level) || !styles.includes(profile?.style))
+          !allowed.includes(profile?.level) || !styles.includes(profile?.style))
         return reject("无法修改电脑设置。");
       room.profiles[seat] = { level: profile.level, style: profile.style };
       update();
@@ -218,7 +233,11 @@ export function openRoom(io: IO, room: RoomState, options: RoomOptions) {
     });
     socket.on("disconnect", () => {
       pending.delete(socket.id);
-      if (connections.get(key) === socket.id) connections.delete(key);
+      if (connections.get(key) === socket.id) {
+        connections.delete(key);
+        options.presence?.(connections.size);
+      }
+      if (closed) return;
       if (seatOf(key) !== undefined) update();
       else broadcast();
     });
@@ -226,5 +245,21 @@ export function openRoom(io: IO, room: RoomState, options: RoomOptions) {
     else broadcast();
   }
 
-  return { seatOf, claimHost, attach, notice, close: stopDecision };
+  // 断开所有未入座的连接，它们的待审批申请随之清除（云端换邀请码时使用）。
+  function dropGuests(message: string) {
+    for (const [key, id] of connections) {
+      if (seatOf(key) !== undefined) continue;
+      io.to(id).emit("notice", message);
+      io.sockets.sockets.get(id)?.disconnect();
+    }
+  }
+
+  // 停止推演并断开本房间所有连接；之后不再存档。
+  function close() {
+    closed = true;
+    stopDecision();
+    for (const id of connections.values()) io.sockets.sockets.get(id)?.disconnect();
+  }
+
+  return { seatOf, claimHost, attach, notice, dropGuests, refresh: update, close };
 }

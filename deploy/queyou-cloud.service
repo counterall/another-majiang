@@ -1,0 +1,33 @@
+# 云端联机服务器的 systemd 服务：专用用户、崩溃后自动重启、存档在 /var/lib/queyou-cloud。
+# 安装：sudo cp deploy/queyou-cloud.service /etc/systemd/system/ && sudo systemctl enable --now queyou-cloud
+[Unit]
+Description=Queyou cloud table server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=queyou
+Group=queyou
+WorkingDirectory=/opt/queyou
+# PORT、ORIGIN、PASSPHRASE、ROOMS（见 deploy/cloud.env.example），文件权限 600。
+EnvironmentFile=/etc/queyou-cloud.env
+Environment=DATA_DIR=/var/lib/queyou-cloud
+StateDirectory=queyou-cloud
+StateDirectoryMode=0700
+ExecStart=/usr/bin/node apps/server/cloud.ts
+Restart=always
+RestartSec=3
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

@@ -6,6 +6,7 @@
     "dev": "vite",
     "preview": "vite preview",
     "lan": "npm run build && node apps/server/lan.ts",
+    "cloud": "node apps/server/cloud.ts",
     "test:lan": "npm run build && node tests/lan.mjs",
     "test:e2e": "node tests/table.mjs",
     "test:offline": "npm run build && node tests/table.mjs --offline",

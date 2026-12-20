@@ -1,0 +1,233 @@
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createServer, type IncomingMessage } from "node:http";
+import { mkdirSync, readdirSync, rmSync } from "node:fs";
+import { Server, type Socket } from "socket.io";
+import { protocolVersion, type Commands, type Refusal, type Updates } from "../../packages/lan/protocol.ts";
+import { loadRoom, newRoom, openRoom, socketOptions, type Heartbeat, type RoomState } from "./room.ts";
+
+// 手机流量下网络切换频繁，心跳放宽，短暂断网不算掉线。
+export const cloudHeartbeat: Heartbeat = { pingInterval: 25_000, pingTimeout: 20_000 };
+// 云端只允许普通/困难电脑：不需要 worker，单核小机器也跑得动。
+export const cloudLevels = ["普通", "困难"] as const;
+
+const keyPattern = /^[a-f0-9]{48}$/;
+const roomPattern = /^[a-f0-9]{8}$/;
+const codePattern = /^[a-f0-9]{32}$/;
+const newRoomId = () => randomBytes(4).toString("hex");
+// 邀请码 128 位，猜不中，所以加入不限流。
+const newCode = () => randomBytes(16).toString("hex");
+
+export type CloudConfig = {
+  port: number;
+  // 网页的源（GitHub Pages，如 `https://name.github.io`），所有连接的 Origin 必须与它相同。
+  origin: string;
+  // 建房的共享口令，至少 12 位。
+  passphrase: string;
+  // 房间上限 1～3。
+  rooms: number;
+  // 存档目录，每个房间一份 `rooms/<房间号>.json`。
+  dataDir: string;
+  // 房间里没有任何连接持续多久后关闭并删除存档（毫秒）。
+  idle?: number;
+  // 每个 IP 在 `window` 毫秒内最多输错几次口令。
+  attempts?: { limit: number; window: number };
+  heartbeat?: Heartbeat;
+  // 只监听本机，由 Caddy 反向代理并提供 HTTPS。
+  host?: string;
+};
+
+// 从环境变量读取配置；不合法时抛出说明原因的错误。
+export function configFromEnv(env: NodeJS.ProcessEnv): CloudConfig {
+  const port = Number(env.PORT ?? 3000);
+  const rooms = Number(env.ROOMS ?? 2);
+  const origin = env.ORIGIN ?? "";
+  const passphrase = env.PASSPHRASE ?? "";
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("PORT 必须是 1～65535 的整数。");
+  if (![1, 2, 3].includes(rooms)) throw new Error("ROOMS 只能是 1、2 或 3。");
+  if (!/^https?:\/\/[^/]+$/.test(origin)) throw new Error("ORIGIN 必须是网页的源，如 https://name.github.io（末尾不带 /）。");
+  if ([...passphrase].length < 12) throw new Error("PASSPHRASE 至少 12 位。");
+  return { port, origin, passphrase, rooms, dataDir: env.DATA_DIR || ".queyou-cloud" };
+}
+
+type CloudRoom = RoomState & { id: string; code: string };
+type Opened = { state: CloudRoom; room: ReturnType<typeof openRoom>; timer?: ReturnType<typeof setTimeout> };
+
+// 握手被拒时客户端在 connect_error 中收到 `data.reason`。
+function refuse(reason: Refusal) {
+  return Object.assign(new Error(reason), { data: { reason } });
+}
+
+// Caddy 把真实客户端地址追加在 X-Forwarded-For 末尾；只信任最后一项（服务器只监听本机）。
+function clientIp(req: IncomingMessage) {
+  const forwarded = req.headers["x-forwarded-for"];
+  const last = (Array.isArray(forwarded) ? forwarded.at(-1) : forwarded)?.split(",").at(-1)?.trim();
+  return last || req.socket.remoteAddress || "";
+}
+
+const digest = (text: string) => createHash("sha256").update(text).digest();
+
+// 云端联机服务器：多个房间，建房要共享口令，加入要邀请码。只提供 Socket.IO，网页在 GitHub Pages。
+export function serveCloud(config: CloudConfig) {
+  const idle = config.idle ?? 30 * 60_000;
+  const attempts = config.attempts ?? { limit: 5, window: 10 * 60_000 };
+  const directory = `${config.dataDir}/rooms`;
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const passphrase = digest(config.passphrase);
+  // 只有 Socket.IO；`/health` 供部署后检查服务是否在运行。
+  const http = createServer((req, res) => {
+    if (req.url === "/health") res.writeHead(200, { "content-type": "text/plain" }).end("ok");
+    else res.writeHead(404).end();
+  });
+  const io = new Server<Commands, Updates>(http, {
+    ...socketOptions(config.heartbeat ?? cloudHeartbeat),
+    allowRequest: (req, done) => done(null, req.headers.origin === config.origin),
+  });
+  const rooms = new Map<string, Opened>();
+  // IP → 口令输错的时间。
+  const failures = new Map<string, number[]>();
+
+  function presence(id: string, online: number) {
+    const opened = rooms.get(id);
+    if (!opened) return;
+    clearTimeout(opened.timer);
+    opened.timer = online ? undefined : setTimeout(() => dissolve(id), idle);
+  }
+
+  function open(state: CloudRoom) {
+    const file = `${directory}/${state.id}.json`;
+    const room = openRoom(io, state, {
+      file, levels: cloudLevels,
+      invite: () => ({ room: state.id, code: state.code }),
+      presence: online => presence(state.id, online),
+    });
+    rooms.set(state.id, { state, room });
+    presence(state.id, 0);
+    return rooms.get(state.id)!;
+  }
+
+  // 关闭房间、断开所有连接并删除存档。
+  function dissolve(id: string, message?: string) {
+    const opened = rooms.get(id);
+    if (!opened) return;
+    rooms.delete(id);
+    clearTimeout(opened.timer);
+    if (message) opened.room.notice(message);
+    opened.room.close();
+    rmSync(`${directory}/${id}.json`, { force: true });
+  }
+
+  // 重启后恢复所有房间；它们此时都无人连接，开始计时。
+  for (const name of readdirSync(directory)) {
+    const id = name.match(/^([a-f0-9]{8})\.json$/)?.[1];
+    if (!id) continue;
+    const state = loadRoom(`${directory}/${name}`) as CloudRoom;
+    state.id = id;
+    if (typeof state.code !== "string" || !codePattern.test(state.code)) state.code = newCode();
+    if (!state.players[0]) {
+      // 没有房主的存档无法使用。
+      rmSync(`${directory}/${name}`, { force: true });
+      continue;
+    }
+    open(state);
+  }
+
+  const hostedBy = (key: string) => [...rooms.values()].find(r => r.state.players[0]?.key === key);
+
+  function limited(ip: string, now: number) {
+    // 很多 IP 输错过时顺带清掉过期记录，避免表无限增长。
+    if (failures.size > 1000) {
+      for (const [other, times] of failures) if (now - times.at(-1)! >= attempts.window) failures.delete(other);
+    }
+    const recent = (failures.get(ip) ?? []).filter(t => now - t < attempts.window);
+    if (recent.length) failures.set(ip, recent);
+    else failures.delete(ip);
+    return recent.length >= attempts.limit;
+  }
+
+  function matches(given: unknown, expected: Buffer) {
+    return typeof given === "string" && timingSafeEqual(digest(given), expected);
+  }
+
+  io.use((socket, next) => {
+    const auth = socket.handshake.auth;
+    if (auth?.version !== protocolVersion) return next(refuse("版本不符"));
+    if (typeof auth.key !== "string" || !keyPattern.test(auth.key)) return next(refuse("身份无效"));
+    const key: string = auth.key;
+    if ("passphrase" in auth) {
+      const ip = clientIp(socket.request);
+      const now = Date.now();
+      if (limited(ip, now)) return next(refuse("尝试过多"));
+      if (!matches(auth.passphrase, passphrase)) {
+        failures.set(ip, [...(failures.get(ip) ?? []), now]);
+        return next(refuse("口令错误"));
+      }
+      // 每个密钥最多建一个房间：已建过就回到自己的房间。
+      const existing = hostedBy(key);
+      if (existing) {
+        socket.data.room = existing.state.id;
+        return next();
+      }
+      if (rooms.size >= config.rooms) return next(refuse("房间已满"));
+      const state: CloudRoom = { ...newRoom(), id: newRoomId(), code: newCode() };
+      while (rooms.has(state.id)) state.id = newRoomId();
+      state.players[0] = { key, name: "房主" };
+      open(state).room.refresh();
+      socket.data.room = state.id;
+      return next();
+    }
+    const { room: id, code } = auth;
+    const opened = typeof id === "string" && roomPattern.test(id) ? rooms.get(id) : undefined;
+    if (!opened) return next(refuse("邀请失效"));
+    // 已入座的人凭本机密钥重连，不需要当前邀请码。
+    if (opened.room.seatOf(key) === undefined &&
+        !(typeof code === "string" && codePattern.test(code) && matches(code, digest(opened.state.code))))
+      return next(refuse("邀请失效"));
+    socket.data.room = id;
+    next();
+  });
+
+  io.on("connection", (socket: Socket<Commands, Updates>) => {
+    const key: string = socket.handshake.auth.key;
+    const opened = rooms.get(socket.data.room);
+    // 认证与连接之间房间被解散。
+    if (!opened) return void socket.disconnect();
+    const { room, state } = opened;
+    const isHost = () => rooms.get(state.id) === opened && room.seatOf(key) === 0;
+    socket.on("rotate", () => {
+      if (!isHost()) return void socket.emit("notice", "只有房主可以换邀请码。");
+      state.code = newCode();
+      room.dropGuests("邀请码已更换，请向房主索取新链接。");
+      room.refresh();
+    });
+    socket.on("dissolve", () => {
+      if (!isHost()) return void socket.emit("notice", "只有房主可以解散房间。");
+      dissolve(state.id, "房主已解散房间。");
+    });
+    room.attach(socket, key);
+  });
+
+  http.listen(config.port, config.host ?? "127.0.0.1");
+  // 停止服务（不删除存档）。断开连接会触发 presence，所以先清空房间表。
+  const close = async () => {
+    const opened = [...rooms.values()];
+    rooms.clear();
+    for (const { room, timer } of opened) {
+      clearTimeout(timer);
+      room.close();
+    }
+    await io.close();
+  };
+  return { http, io, close };
+}
+
+if (import.meta.main) {
+  let config: CloudConfig;
+  try {
+    config = configFromEnv(process.env);
+  } catch (error) {
+    console.error((error as Error).message);
+    process.exit(1);
+  }
+  const { http } = serveCloud(config);
+  http.on("listening", () => console.log(`云端联机服务器在 127.0.0.1:${config.port}，房间上限 ${config.rooms}。`));
+}

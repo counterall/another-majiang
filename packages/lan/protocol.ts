@@ -34,7 +34,29 @@ export type Snapshot = {
   revision: number;
   table?: TableView;
   replay?: Replay;
+  // 云端：只发给房主的邀请（链接为 `…/?room=<room>#<code>`）。局域网没有此字段。
+  invite?: { room: string; code: string };
+  // 云端：本房间允许的电脑难度。没有此字段时全部难度可选。
+  levels?: Profile["level"][];
 };
+
+// 云端协议版本：握手时客户端发送，与服务器不符时拒绝连接（客户端提示刷新页面）。
+export const protocolVersion = 1;
+// 云端握手。建房用共享口令；加入和重连用房间号与邀请码（已入座的密钥不需要当前邀请码）。
+export type CloudAuth = { version: number; key: string } & (
+  | { passphrase: string }
+  | { room: string; code: string }
+);
+// 云端拒绝连接的原因：在 connect_error 的 `data.reason` 中。
+export const refusals = {
+  版本不符: "联机服务器已更新，请刷新页面。",
+  身份无效: "本机身份无效，请刷新页面。",
+  口令错误: "建房口令错误。",
+  尝试过多: "口令错误次数过多，请稍后再试。",
+  房间已满: "云端房间已满，请稍后再试。",
+  邀请失效: "邀请链接已失效，请向房主索取新链接。",
+} as const;
+export type Refusal = keyof typeof refusals;
 export interface Commands {
   join(name: string): void;
   approve(id: string, accept: boolean): void;
@@ -45,6 +67,9 @@ export interface Commands {
   // 房主放弃进行中的一局并回到房间，庄家不变。
   abandon(): void;
   move(revision: number, index: number): void;
+  // 云端房主：换邀请码（旧链接立即失效）、解散房间。局域网服务器忽略。
+  rotate(): void;
+  dissolve(): void;
 }
 export interface Updates {
   state(snapshot: Snapshot): void;
