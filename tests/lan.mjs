@@ -616,16 +616,35 @@ async function safeArea() {
       notice.className = "notice";
       notice.textContent = "提示 ×";
       article.append(notice);
-      const result = { safe, width: root.offsetWidth, height: root.offsetHeight, article: rect(article), notice: rect(notice),
+      const articleBox = rect(article);
+      const noticeBox = rect(notice);
+      const noticeMargin = parseFloat(getComputedStyle(notice).marginLeft);
+      // 临时隐藏大厅，放入一个撑到 2000px 的 article：校验 .overlay 的安全区内边距与 article 最大宽高；测完恢复。
+      const overlay = document.querySelector(".overlay");
+      const children = [...overlay.children];
+      const previous = children.map(child => child.style.display);
+      children.forEach(child => { child.style.display = "none"; });
+      const probe = document.createElement("article");
+      probe.style.width = probe.style.height = "2000px";
+      overlay.append(probe);
+      const probeBox = rect(probe);
+      const result = { safe, width: root.offsetWidth, height: root.offsetHeight, article: articleBox, notice: noticeBox,
+        noticeMargin, probe: probeBox,
         fits: document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight };
+      probe.remove();
+      children.forEach((child, i) => { child.style.display = previous[i]; });
       notice.remove();
       return result;
     });
     assert.deepEqual(report.safe, { top: 0, right: 34, bottom: 0, left: 59 }, "旋转后的布局安全区");
-    for (const [name, box] of [["大厅", report.article], ["提示", report.notice]]) {
-      assert.ok(box.l >= 59 - .5 && box.t >= -.5 && box.r <= report.width - 34 + .5 && box.b <= report.height + .5,
+    const safe = { l: 59, t: 0, r: report.width - 34, b: report.height };
+    for (const [name, box] of [["大厅", report.article], ["提示", report.notice], ["超大 article", report.probe]]) {
+      assert.ok(box.l >= safe.l - .5 && box.t >= safe.t - .5 && box.r <= safe.r + .5 && box.b <= safe.b + .5,
         `${name}应在安全区内：${JSON.stringify(report)}`);
     }
+    // 提示在 article 内，带 article button 的 4px 左外边距：居中基准 = 安全区内容中心 + 左外边距。
+    assert.ok(Math.abs((report.notice.l + report.notice.r) / 2 - (safe.l + safe.r) / 2 - report.noticeMargin) <= 1,
+      `提示应居中于安全区内容范围：${JSON.stringify(report)}`);
     assert.ok(report.fits, "局域网大厅不应产生滚动溢出");
   } finally {
     await page.close();
