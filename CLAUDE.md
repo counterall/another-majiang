@@ -49,6 +49,7 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
 - `apps/web/`：React 19 + three.js 客户端。`main.tsx` 为单机，并把 `?host`/`?join`（局域网）和 `?cloud`/`?room=<房间号>#<邀请码>`
   （云端，需 `VITE_CLOUD_URL`）交给 `Lan.tsx`；单机暂停菜单里有「云端联机」入口。
   `scene.ts` 为 3D 牌桌，`layout.ts` 的 `layoutMapper` 把屏幕外框换回布局坐标。`Review.tsx`/`history.ts` 负责战绩与复盘。`voice.ts` 播放报牌语音。
+  `totals.ts` 为单机累计积分（localStorage，不碰别的 DOM，可单元测试）。
   `look.ts` 为外观（主题、牌型、吉祥话）：页面颜色在 `table.css` 的 `[data-theme]`/`[data-tiles]` 变量中，
   3D 颜色和光色在 `look.ts` 的表中，增改主题或牌型两边都要改。
 - `apps/server/room.ts`：一个房间的牌桌逻辑（`openRoom`：座位、申请审批、电脑决策、存档，连接表和消息只属于本房间），
@@ -114,11 +115,13 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
 - **弹字与胡牌动画（`callPop.ts`、`Pops.tsx`）。** `popCalls` 把吃/碰/杠（含明杠、暗杠、补杠，都显示「杠」）归为
   `kind: "text"`，胡/自摸归为 `kind: "win"`。它们都渲染在 `main` 下铺满的 `.pops` 层（`aria-hidden`、不接收点击、
   裁掉溢出），不在 `.seat` 里：每个元素带 `data-seat`（相对座位 `s0`–`s3`）和 `data-call`（报牌文字）。
+  **自己的报牌不弹出**：`useCallPop` 按 `round.me` 过滤掉自己的吃碰杠胡/自摸（报牌语音照常），`Pops` 里不再过滤。
   弹字是 `<strong class="call-pop">`，胡牌是不含文字的 `<div class="call-pop win">`（DOM 粒子：`i` 烟花光点、`b` 彩带，
   只动画 transform/opacity，固定伪随机布局，不调用 `Math.random`），一炮多响每位胡牌者各一个，减少动态效果时不渲染。
   位置是该家手牌中心：`placePops` 在每次渲染和尺寸变化后（排在 3D 重绘之后）测量，写成 `.pops` 上的 `--s0x`/`--s0y`…；
   自己取 footer 暗手按钮的外框，2D 对手取 `.rack` 外框，3D 对手取 `scene.ts` 在 `draw()` 里投影的手牌中心（`anchors()`）。
-  CSS 把中心夹紧在屏幕内（弹字留 `.7em`，胡牌留半个框）。时长都是 `popDuration`（1.5 秒），结算框等它播完才弹出。
+  CSS 把中心夹紧在屏幕内（弹字留 `.7em`，胡牌留半个框）。时长都是 `popDuration`（1.5 秒），只有存在不是自己的胡牌者时结算框才等它播完再弹出
+  （只有自己胡、流局时立即弹出；用 `round.me` 判断，局域网客人不在 0 号座位）。
 
 ## 联动数据（容易悄悄出错）
 
@@ -133,6 +136,11 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
     读不了的改名 `.bad`），房间解散时删除。
   - IndexedDB `queyou-history` v1（store `games`，索引 `date`，保留最近 100 局）。记录中每一步存有
     `botView` 和动作，整局另存最终的 `TableView`（`final`），结构变化会使已保存对局无法复盘（只增可选字段时例外，如 `final` 的 `latest`/`reveal`，旧记录没有）。需提升数据库版本并在 `upgrade` 中处理。
+  - localStorage `queyou.totals.v1`（单机累计积分，`apps/web/totals.ts`）：`{ scores: { 你, 小林, 老周, 阿晴 → 整数 }, dealer: 0–3, counted }`。
+    按玩家名（`singleNames`）而不是座位或难度保存；`dealer` 是下一局的庄家；`counted` 是最后计入的局（replay）id，按它去重。
+    一局进入结束时（`Single` 的 effect，电脑胡牌也算）计入并保存 `nextDealer`；中途「重新开局」计入已付的杠钱，庄家不变。
+    进行中的那局不保存（刷新会丢掉它已付的杠钱）。任何一项无效都回到全 0、庄家 0 并提示；结构变化时提升后缀。
+    `round.scores` 仍是每局从 0 开始（战绩、复盘净分、`simulate` 依赖它），累计只在界面上相加。局域网/云端没有累计分。
   - localStorage `queyou.look.v1`（外观，`{ theme, tiles }`，两项分别校验，无效项回到默认）。
   - localStorage `queyou.opponents.v1`：结构变化时提升后缀。`queyou.host`/`queyou.guest`（局域网）和 `queyou.cloud`（云端，房主与客人共用）是服务器会校验的
     48 位十六进制身份密钥，保持格式不变。
