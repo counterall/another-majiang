@@ -72,6 +72,7 @@ body { background: var(--bg); color: #fff4d6; font: 15px "PingFang SC", "Microso
   dialog { inset: 50% auto auto 50%; margin: 0; translate: -50% -50%; rotate: 90deg }
 }
 main {
+  position: relative;
   height: 100%;
   min-height: min(320px, 100%);
   display: grid;
@@ -143,24 +144,56 @@ button:disabled { cursor: default }
   font: bold .62em/1.2 serif; font-style: normal; color: #ffe9b8; background: #a8231b;
   border: 1px solid var(--metal-1); box-shadow: 0 .1em .25em #0009; rotate: 8deg; pointer-events: none;
 }
-/* 吃碰杠胡自摸弹字：贴在名牌朝牌桌中间的一侧，只动画 transform/opacity，不接收点击。 */
+/* 吃碰杠弹字与胡牌烟花彩带：.pops 层铺满 main、裁掉溢出，不接收点击；每个元素按 data-seat 取该家手牌中心
+   （placePops 写的 --s0x/--s0y…），中心夹紧在屏幕内：弹字留 .7em（放大到 1.15 倍仍不出界），烟花留半个框。 */
+.pops { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none }
+.pops [data-seat=s0] { --x: var(--s0x, 50%); --y: var(--s0y, 85%) }
+.pops [data-seat=s1] { --x: var(--s1x, 85%); --y: var(--s1y, 50%) }
+.pops [data-seat=s2] { --x: var(--s2x, 50%); --y: var(--s2y, 15%) }
+.pops [data-seat=s3] { --x: var(--s3x, 15%); --y: var(--s3y, 50%) }
+/* 只动画 transform/opacity（scale/translate）。字号为原来的 70%。 */
 .call-pop {
-  position: absolute; z-index: 1; pointer-events: none; white-space: nowrap;
-  font: 900 clamp(48px, 15 * var(--vmin), 132px)/1 "LXGW WenKai Queyou", "Noto Serif SC", "Songti SC", serif; color: #ffd35c;
+  position: absolute; pointer-events: none; white-space: nowrap;
+  left: clamp(.7em, var(--x), 100% - .7em); top: clamp(.7em, var(--y), 100% - .7em);
+  font: 900 clamp(34px, 10.5 * var(--vmin), 92px)/1 "LXGW WenKai Queyou", "Noto Serif SC", "Songti SC", serif; color: #ffd35c;
   -webkit-text-stroke: .06em #3b1500; paint-order: stroke fill;
   text-shadow: 0 .04em 0 #3b1500, 0 0 .3em #000b;
   translate: -50% -50%; animation: call-pop 1.5s ease-out both;
 }
-.s0 .call-pop { left: 50%; bottom: 100%; translate: -50% -.15em }
-.s2 .call-pop { left: 50%; top: 100%; translate: -50% .15em }
-.s1 .call-pop { right: 100%; top: 50%; translate: -.15em -50% }
-.s3 .call-pop { left: 100%; top: 50%; translate: .15em -50% }
 @keyframes call-pop {
   0% { scale: .3; opacity: 0 }
   13% { scale: 1.15; opacity: 1 }
   20% { scale: 1 }
   80% { opacity: 1 }
   100% { scale: 1; opacity: 0 }
+}
+/* 胡牌：正方形动画框，三簇放射状的光点（i）加旋转飘落的彩带（b），粒子位置按框边长 --size 计算，共 1.5 秒。 */
+.call-pop.win {
+  --size: clamp(130px, 36 * var(--vmin), 320px);
+  width: var(--size); height: var(--size); animation: none;
+  left: clamp(var(--size) / 2, var(--x), 100% - var(--size) / 2);
+  top: clamp(var(--size) / 2, var(--y), 100% - var(--size) / 2);
+}
+.win i, .win b { position: absolute; left: 50%; top: 50%; opacity: 0; will-change: transform, opacity }
+.win i {
+  width: calc(var(--size) * .07); height: calc(var(--size) * .018); margin: calc(var(--size) * -.009) 0 0 0;
+  border-radius: 1em; background: linear-gradient(90deg, transparent, var(--c)); box-shadow: 0 0 calc(var(--size) * .02) var(--c);
+  transform-origin: left center; animation: spark .9s ease-out forwards; /* 不用 both：延后的几簇在开始前保持隐藏 */
+}
+@keyframes spark {
+  0% { opacity: 1; transform: translate(calc(var(--ox) * var(--size)), calc(var(--oy) * var(--size))) rotate(var(--a)) translateX(0) scaleX(.3) }
+  60% { opacity: 1 }
+  100% { opacity: 0; transform: translate(calc(var(--ox) * var(--size)), calc(var(--oy) * var(--size))) rotate(var(--a)) translateX(calc(var(--d) * var(--size))) scaleX(1) }
+}
+.win b {
+  width: calc(var(--size) * .028); height: calc(var(--size) * .06); margin: calc(var(--size) * -.03) 0 0 calc(var(--size) * -.014);
+  background: var(--c); border-radius: 15%; animation: ribbon 1.5s both;
+}
+@keyframes ribbon {
+  0% { opacity: 0; transform: translate(0, 0) rotate(0) scale(.4); animation-timing-function: ease-out }
+  18% { opacity: 1; transform: translate(calc(var(--rx) * var(--size)), calc(var(--ry) * var(--size))) rotate(calc(var(--spin) * .2)) scale(1); animation-timing-function: ease-in }
+  80% { opacity: 1 }
+  100% { opacity: 0; transform: translate(calc((var(--rx) + var(--drift)) * var(--size)), calc((var(--ry) + var(--fall)) * var(--size))) rotate(var(--spin)) scale(1) }
 }
 /* 吃碰被抢提示：两种牌桌模式都显示在牌桌上方，不接收点击，限制宽度以免手机上溢出。 */
 .claim-lost {

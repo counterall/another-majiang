@@ -41,7 +41,7 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
 - `packages/lan/protocol.ts`：Socket.IO 的 `Commands`/`Updates`/`Snapshot` 类型，以及运行时的
   `defaults`、`bots`、`shuffleVoices`（单机也会用到）。
 - `apps/web/`：React 19 + three.js 客户端。`main.tsx` 为单机，并把 `?host`/`?join` 交给 `Lan.tsx`。
-  `scene.ts` 为 3D 牌桌。`Review.tsx`/`history.ts` 负责战绩与复盘。`voice.ts` 播放报牌语音。
+  `scene.ts` 为 3D 牌桌，`layout.ts` 的 `layoutMapper` 把屏幕外框换回布局坐标。`Review.tsx`/`history.ts` 负责战绩与复盘。`voice.ts` 播放报牌语音。
   `look.ts` 为外观（主题、牌型、吉祥话）：页面颜色在 `table.css` 的 `[data-theme]`/`[data-tiles]` 变量中，
   3D 颜色和光色在 `look.ts` 的表中，增改主题或牌型两边都要改。
 - `apps/server/lan.ts`：局域网服务器。两个应用各有一个 `decision.worker.ts` 用于高难度电脑。
@@ -93,6 +93,14 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
   黑金的 `--tile-line` 金线和落地阴影）只用于 `nav` 和结算亮牌 `article .reveal`（`table.css` 中
   `:is(nav, article .reveal) .face`）；共用的 `.face`（牌河、2D 副露、复盘）和 2D 手牌不用它。
   名牌（`.badge`）不显示风位，庄家是 `.badge` 内绝对定位到右上角的 `.dealer` 印章。
+- **弹字与胡牌动画（`callPop.ts`、`Pops.tsx`）。** `popCalls` 把吃/碰/杠（含明杠、暗杠、补杠，都显示「杠」）归为
+  `kind: "text"`，胡/自摸归为 `kind: "win"`。它们都渲染在 `main` 下铺满的 `.pops` 层（`aria-hidden`、不接收点击、
+  裁掉溢出），不在 `.seat` 里：每个元素带 `data-seat`（相对座位 `s0`–`s3`）和 `data-call`（报牌文字）。
+  弹字是 `<strong class="call-pop">`，胡牌是不含文字的 `<div class="call-pop win">`（DOM 粒子：`i` 烟花光点、`b` 彩带，
+  只动画 transform/opacity，固定伪随机布局，不调用 `Math.random`），一炮多响每位胡牌者各一个，减少动态效果时不渲染。
+  位置是该家手牌中心：`placePops` 在每次渲染和尺寸变化后（排在 3D 重绘之后）测量，写成 `.pops` 上的 `--s0x`/`--s0y`…；
+  自己取 footer 暗手按钮的外框，2D 对手取 `.rack` 外框，3D 对手取 `scene.ts` 在 `draw()` 里投影的手牌中心（`anchors()`）。
+  CSS 把中心夹紧在屏幕内（弹字留 `.7em`，胡牌留半个框）。时长都是 `popDuration`（1.5 秒），结算框等它播完才弹出。
 
 ## 联动数据（容易悄悄出错）
 

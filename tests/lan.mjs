@@ -28,9 +28,10 @@ async function table(round, dealer, players = [
   };
   return { directory, origin, client, close: async () => { await server.io.close(); rmSync(directory, { recursive: true }); } };
 }
-// 记录弹字与结算行出现的时间（测试要确认弹字先出现、结算延后）。
+// 记录弹字/胡牌动画出现与移除的时间，以及结算行出现的时间（测试要确认动画先出现、结算延后）。
 const installEvents = () => {
   window.pops = [];
+  window.removed = [];
   window.reveals = [];
   window.startedAt = performance.now();
   new MutationObserver(records => {
@@ -38,13 +39,17 @@ const installEvents = () => {
       if (!(node instanceof Element)) continue;
       if (node.matches(".call-pop"))
         window.pops.push({
-          text: node.textContent, seat: node.closest(".seat").className.match(/s\d/)[0], time: performance.now(),
+          text: node.dataset.call, kind: node.matches(".win") ? "win" : "text", content: node.textContent,
+          seat: node.dataset.seat, time: performance.now(), box: node.getBoundingClientRect().toJSON(),
+          hand: [...document.querySelectorAll("footer > button")].map(b => b.getBoundingClientRect().toJSON()),
           overlay: !!document.querySelector(".overlay"),
           inert: ["nav", "footer"].every(selector => document.querySelector(selector)?.hasAttribute("inert")),
         });
       for (const row of node.matches(".reveal") ? [node] : [...node.querySelectorAll(".reveal")])
         window.reveals.push(performance.now());
     }
+    for (const r of records) for (const node of r.removedNodes)
+      if (node instanceof Element && node.matches(".call-pop")) window.removed.push({ text: node.dataset.call, time: performance.now() });
   }).observe(document, { childList: true, subtree: true });
 };
 async function until(check, message) {
@@ -429,14 +434,27 @@ async function buttons() {
     const row = page.locator("article .reveal");
     await row.waitFor();
     await page.waitForFunction(() => window.reveals.length > 0);
-    const events = await page.evaluate(() => ({ pops: window.pops, reveals: window.reveals }));
+    await page.waitForFunction(() => window.removed.some(item => item.text === "自摸"));
+    const events = await page.evaluate(() => ({ pops: window.pops, reveals: window.reveals, removed: window.removed }));
     const selfPop = events.pops.find(pop => pop.text === "自摸");
-    assert.ok(selfPop, "自摸后应先出现「自摸」弹字");
-    assert.equal(selfPop.overlay, false, "「自摸」弹字出现时结算弹窗应延后");
+    assert.ok(selfPop, "自摸后应先在胡牌者手牌中间放烟花彩带");
+    assert.equal(selfPop.kind, "win", "自摸不再弹文字，改为烟花彩带");
+    assert.equal(selfPop.content, "", "烟花彩带不含文字");
+    assert.equal(selfPop.seat, "s0", "自己自摸，动画在自己的手牌上");
+    assert.equal(selfPop.overlay, false, "烟花彩带出现时结算弹窗应延后");
     assert.equal(selfPop.inert, true, "结束阶段提示区与手牌应立刻 inert");
+    // 844×390 不旋转：动画框中心对准自己暗手按钮的中心，纵向夹紧在屏幕内（留半个框）。
+    const middle = boxes => [(Math.min(...boxes.map(b => b.left)) + Math.max(...boxes.map(b => b.right))) / 2,
+      (Math.min(...boxes.map(b => b.top)) + Math.max(...boxes.map(b => b.bottom))) / 2];
+    const [cx, cy] = middle([selfPop.box]), [hx, hy] = middle(selfPop.hand);
+    assert.ok(Math.abs(cx - hx) <= 2, `烟花横向应对准手牌中心：${Math.round(cx)} / ${Math.round(hx)}`);
+    assert.ok(Math.abs(cy - Math.min(hy, 390 - selfPop.box.height / 2)) <= 2,
+      `烟花纵向应对准手牌中心（夹紧在屏幕内）：${Math.round(cy)} / ${Math.round(hy)}`);
+    const shown = events.removed.find(item => item.text === "自摸").time - selfPop.time;
+    assert.ok(shown >= 1400 && shown <= 2500, `烟花彩带应播放约 1.5 秒后移除：${Math.round(shown)}ms`);
     const delay = events.reveals[0] - selfPop.time;
     assert.ok(delay >= 1400 && delay <= 3000,
-      `结算行应比「自摸」弹字晚约 1.6 秒：${Math.round(delay)}ms`);
+      `结算行应比烟花彩带晚约 1.6 秒：${Math.round(delay)}ms`);
     assert.equal(await row.count(), 1);
     assert.deepEqual(await row.locator(".face").evaluateAll(items => items.map(f => f.ariaLabel)), [
       "发", "发", "发", "发", "三万", "四万", "一筒", "二筒", "三筒", "七条", "八条", "九条", "中", "中", "五万"]);
@@ -444,7 +462,7 @@ async function buttons() {
   });
 }
 
-// 一炮多响：两位客人同时可胡，各点「胡」后两边同时弹出两个「胡」。
+// 一炮多响：两位客人同时可胡，各点「胡」后两边同时在两位胡牌者手牌上各放一次烟花彩带。
 async function multiWin() {
   const waiting = ["三万", "四万", "一筒", "二筒", "三筒", "四筒", "五筒", "六筒", "七条", "八条", "九条", "中", "中"];
   const round = startRound(() => .5, 0);
@@ -477,12 +495,12 @@ async function multiWin() {
       await page.locator("article .reveal").first().waitFor();
       await page.waitForFunction(() => window.reveals.length > 0);
       const events = await page.evaluate(() => ({ pops: window.pops, reveals: window.reveals }));
-      assert.deepEqual(events.pops.map(pop => pop.text), ["胡", "胡"]);
-      assert.equal(new Set(events.pops.map(pop => pop.seat)).size, 2, "两个「胡」应属于不同座位");
+      assert.deepEqual(events.pops.map(pop => [pop.text, pop.kind]), [["胡", "win"], ["胡", "win"]]);
+      assert.equal(new Set(events.pops.map(pop => pop.seat)).size, 2, "两次烟花彩带应属于不同座位");
       assert.ok(Math.max(...events.pops.map(pop => pop.time)) - Math.min(...events.pops.map(pop => pop.time)) < 200,
-        "一炮多响应同时弹出两个「胡」");
+        "一炮多响应同时放两次烟花彩带");
       assert.ok(events.pops.every(pop => !pop.overlay && pop.inert),
-        "一炮多响应先弹字，提示区与手牌 inert，结算延后");
+        "一炮多响应先放烟花彩带，提示区与手牌 inert，结算延后");
       assert.equal(await page.locator("article .reveal").count(), 2);
       // 两位胡牌者的 1.5 倍立体亮牌：844×390 下牌宽取下限 21px，页面不出现滚动溢出（结算框自身可纵向滚动）。
       const shown = await page.evaluate(() => ({
@@ -496,7 +514,7 @@ async function multiWin() {
       assert.deepEqual(await page.locator("article .reveal").evaluateAll(rows => rows.map(r => r.querySelectorAll(".face.pick").length)), [1, 1]);
       const delay = events.reveals[0] - Math.max(...events.pops.map(pop => pop.time));
       assert.ok(delay >= 1400 && delay <= 3000,
-        `一炮多响的结算也应等弹字播完（约 1.6 秒）：${Math.round(delay)}ms`);
+        `一炮多响的结算也应等烟花彩带播完（约 1.6 秒）：${Math.round(delay)}ms`);
     }
     host.disconnect();
   } finally {
@@ -521,7 +539,7 @@ async function reconnectEnded() {
     await page.locator("article .reveal").waitFor();
     await page.waitForFunction(() => window.reveals.length > 0);
     const events = await page.evaluate(() => ({ pops: window.pops, reveals: window.reveals, started: window.startedAt }));
-    assert.equal(events.pops.length, 0, "重连到已结束局面不应弹字");
+    assert.equal(events.pops.length, 0, "重连到已结束局面不应弹字或放烟花");
     assert.ok(events.reveals[0] - events.started < 1500,
       `已结束局面应立即显示结算：${Math.round(events.reveals[0] - events.started)}ms`);
     assert.equal(await page.locator("article h2").textContent(), "自摸");
@@ -534,7 +552,7 @@ async function reconnectEnded() {
   }
 }
 
-// 减少动态效果时不延后结算：自摸后弹字与结算行几乎同时出现。
+// 减少动态效果时不放烟花彩带，也不延后结算：自摸后结算行立即出现。
 async function reducedMotionWin() {
   const self = startRound(() => .5, 0);
   self.hands = [["六条"], ["中", "三万", "一筒", "九条", "二筒", "八条", "四万", "三筒", "七条", "中", "五万"], ["七条"], ["八筒"]];
@@ -550,17 +568,19 @@ async function reducedMotionWin() {
     await page.addInitScript(key => localStorage.setItem("queyou.guest", key), "b".repeat(48));
     const host = t.client("a".repeat(48), true);
     await page.goto(`${t.origin}/?join`);
-    await page.getByRole("button", { name: "自摸", exact: true }).click();
+    const win = page.getByRole("button", { name: "自摸", exact: true });
+    await win.waitFor();
+    const clicked = await page.evaluate(() => performance.now());
+    await win.click();
     await until(() => host.state.table.phase.kind === "结束", "未结束");
     await page.locator("article .reveal").waitFor();
     await page.waitForFunction(() => window.reveals.length > 0);
     const events = await page.evaluate(() => ({ pops: window.pops, reveals: window.reveals }));
-    const pop = events.pops.find(item => item.text === "自摸");
-    assert.ok(pop, "减少动态效果时仍出现「自摸」弹字");
-    assert.equal(pop.overlay, true, "减少动态效果时弹字出现时结算弹窗已同时显示");
-    assert.equal(pop.inert, true, "结束阶段提示区与手牌应立刻 inert");
-    assert.ok(events.reveals[0] - pop.time < 500,
-      `减少动态效果时应立即显示结算：${Math.round(events.reveals[0] - pop.time)}ms`);
+    assert.deepEqual(events.pops, [], "减少动态效果时不放烟花彩带");
+    assert.ok(events.reveals[0] - clicked < 1000,
+      `减少动态效果时应立即显示结算：${Math.round(events.reveals[0] - clicked)}ms`);
+    assert.notEqual(await page.locator("nav").getAttribute("inert"), null, "结束阶段提示区应 inert");
+    assert.notEqual(await page.locator("footer").getAttribute("inert"), null, "结束阶段手牌应 inert");
     host.disconnect();
   } finally {
     await page.close();

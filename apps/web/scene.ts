@@ -2,6 +2,7 @@ import * as T from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { seats, type TableView } from "../../packages/engine/table.ts";
 import { tiles, type Tile } from "../../packages/engine/tiles.ts";
+import { layoutMapper } from "./layout.ts";
 import { themes, tileStyles, type Felt, type Look } from "./look.ts";
 
 const font = "\"LXGW WenKai Queyou\", \"Kaiti SC\", STKaiti, KaiTi, serif";
@@ -267,6 +268,8 @@ export function createTable(canvas: HTMLCanvasElement, context: WebGL2RenderingC
   }
   restyle(initial, words);
 
+  // 上次 draw 时各座位（按相对座位 0–3，0 是自己、不投影）手牌中心在画布内的布局坐标。
+  let anchors: ({ x: number; y: number } | undefined)[] = [];
   function draw(round: TableView, hand: Tile[]) {
     // 用布局尺寸：触屏竖拿时 #root 整体旋转 90°，getBoundingClientRect 返回的是旋转后的外框。
     const width = canvas.clientWidth, height = canvas.clientHeight;
@@ -284,6 +287,7 @@ export function createTable(canvas: HTMLCanvasElement, context: WebGL2RenderingC
         canvas.height !== Math.floor(height * renderer.getPixelRatio())) renderer.setSize(width, height, false);
     pieces.clear();
     palm.clear();
+    const centers: (T.Vector3 | undefined)[] = [];
     for (const s of seats) {
       const side = (s - round.me + 4) % 4;
       const row = new T.Group();
@@ -295,6 +299,11 @@ export function createTable(canvas: HTMLCanvasElement, context: WebGL2RenderingC
       const groups = side === 0 ? [] : round.melds[s].flatMap<Tile | null>(g => g ?? [null, null, null, null]);
       const count = concealed + groups.length;
       const pitch = Math.min(lateral ? .84 : .95, 12.8 / Math.max(1, count));
+      // 弹字和胡牌动画的锚点：这家手牌一排的中心（局部 x=0），绕 y 轴转到该座位的方向。
+      if (side !== 0) {
+        const angle = side * quarter;
+        centers[side] = new T.Vector3(rack * Math.sin(angle), (concealed ? .66 : .25) * pitch, rack * Math.cos(angle));
+      }
       for (let i = 0; i < count; i++) {
         const upright = i < concealed;
         const obj = piece(row, upright ? null : groups[i - concealed]);
@@ -335,23 +344,19 @@ export function createTable(canvas: HTMLCanvasElement, context: WebGL2RenderingC
         }
       });
     }
+    // 对手手牌中心投影成画布内的布局坐标（含 zoom 与 setViewOffset）。画布铺满 main，坐标即 main 内坐标。
+    camera.updateMatrixWorld();
+    anchors = centers.map(center => {
+      if (!center) return undefined;
+      const p = center.clone().project(camera);
+      return { x: (p.x + 1) / 2 * width, y: (1 - p.y) / 2 * height };
+    });
     // 正交近景对齐真实按钮，触控、键盘和读屏共用 DOM 命中区。
     eye.right = width;
     eye.top = height;
     eye.updateProjectionMatrix();
     // 屏幕外框（含选中牌的抬起）用 #root 变换的逆矩阵换回布局坐标，再减去画布位置。
-    // #root 固定在左上角且 transform-origin 为左上角，所以它的 transform 就是布局到屏幕的映射。
-    const shell = canvas.closest("#root");
-    const shellTransform = shell ? getComputedStyle(shell).transform : "none";
-    const toLayout = shellTransform === "none" ? new DOMMatrix() : new DOMMatrix(shellTransform).inverse();
-    const layoutBox = (element: Element) => {
-      const r = element.getBoundingClientRect();
-      const points = [[r.left, r.top], [r.right, r.top], [r.left, r.bottom], [r.right, r.bottom]]
-        .map(([x, y]) => toLayout.transformPoint({ x, y }));
-      const xs = points.map(p => p.x), ys = points.map(p => p.y);
-      const left = Math.min(...xs), top = Math.min(...ys);
-      return { left, top, width: Math.max(...xs) - left, height: Math.max(...ys) - top };
-    };
+    const layoutBox = layoutMapper(canvas);
     const origin = layoutBox(canvas);
     const front = (element: Element, tile: Tile | null) => {
       const rect = layoutBox(element);
@@ -369,6 +374,7 @@ export function createTable(canvas: HTMLCanvasElement, context: WebGL2RenderingC
   return {
     draw,
     restyle,
+    anchors: () => anchors,
     dispose() {
       disposed = true;
       cancelAnimationFrame(frame);

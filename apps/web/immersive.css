@@ -44,7 +44,6 @@ header button svg {
 .immersive .badge span { max-width: 5em; white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
 .immersive .badge em { font: bold 1.15em Georgia, serif; color: var(--gold); text-align: center }
 .immersive .badge.active { border-color: var(--metal-1); box-shadow: 0 0 0 1px #dc913a, 0 0 1em #ffbb39a6 }
-.immersive .s0 .call-pop { left: 0; translate: .1em -.15em; transform-origin: left center }
 /* 3D 画布保持全屏铺满（不给 .scene 加内边距），HUD 逐条加安全区偏移。 */
 .immersive footer {
   position: absolute; bottom: calc(1.7% + var(--safe-bottom)); width: 100%; gap: 0;
@@ -93,9 +92,6 @@ header button svg {
 /* 竖屏布局只留给拉窄的桌面窗口：触屏竖拿会旋转成横屏。 */
 @container app (orientation: portrait) {
   .immersive header { left: calc(4% + var(--safe-left)); right: calc(4% + var(--safe-right)); top: calc(2% + var(--safe-top)) }
-  /* 竖屏时对手都在顶部，弹字放在名牌下方；贴边的座位按贴边一侧对齐，避免放大时被裁。 */
-  .immersive .s3 .call-pop { left: 0; right: auto; top: 100%; translate: .1em .15em; transform-origin: left center }
-  .immersive .s1 .call-pop { right: 0; left: auto; top: 100%; translate: -.1em .15em; transform-origin: right center }
   .immersive .s1, .immersive .s2, .immersive .s3 { top: calc(13% + var(--safe-top)); transform: translateY(-50%) }
   .immersive .s2 { transform: translate(-50%, -50%) }
   .immersive .s0 { bottom: calc(21% + var(--safe-bottom)) }
