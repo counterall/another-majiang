@@ -9,7 +9,7 @@
 `import.meta.main` 需要 24.2 及以上。
 
 - `npm ci`，首次运行 E2E 前执行一次 `npx playwright install chromium`
-- `npm test`：单元测试（`node --test packages/*/*.test.ts apps/web/*.test.ts`；其他位置的测试不会被执行，
+- `npm test`：单元测试（`node --test packages/*/*.test.ts apps/web/*.test.ts apps/server/*.test.ts`；其他位置的测试不会被执行，
   `apps/web` 下的测试只能测不访问 DOM 的模块，如 `look.ts`）
 - `npm run font`：重新生成霞鹜文楷子集（下载固定版本原字体并校验 sha256；离线时 `npm run font -- <ttf 路径>`）
 - `npm run typecheck`：`tsc --noEmit`（不检查 `tests/*.mjs` 和 `vite.config.ts`）
@@ -44,7 +44,10 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
   `scene.ts` 为 3D 牌桌，`layout.ts` 的 `layoutMapper` 把屏幕外框换回布局坐标。`Review.tsx`/`history.ts` 负责战绩与复盘。`voice.ts` 播放报牌语音。
   `look.ts` 为外观（主题、牌型、吉祥话）：页面颜色在 `table.css` 的 `[data-theme]`/`[data-tiles]` 变量中，
   3D 颜色和光色在 `look.ts` 的表中，增改主题或牌型两边都要改。
-- `apps/server/lan.ts`：局域网服务器。两个应用各有一个 `decision.worker.ts` 用于高难度电脑。
+- `apps/server/room.ts`：一个房间的牌桌逻辑（`openRoom`：座位、申请审批、电脑决策、存档，连接表和消息只属于本房间），
+  `loadRoom` 读回存档并补默认值，`socketOptions(heartbeat)` 为共用的 Socket.IO 选项。
+  `apps/server/lan.ts`：局域网服务器，只有一个房间，负责静态文件、Origin 校验、「房主从 127.0.0.1 连接」和邀请地址（`urls`）。
+  两个应用各有一个 `decision.worker.ts` 用于高难度电脑。
 
 ## 规则
 
@@ -110,7 +113,7 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
   就会播错语音。`tiles` 顺序还决定固定种子的发牌结果（单元测试、simulate）和手牌排序。
 - **持久化格式没有迁移：**
   - `.queyou/table.json`：整个局域网房间，包括进行中的 `Round`，服务器启动时原样读回。
-    新增字段须在读回后补默认值（如 `room.dealer ??= 0`）。
+    新增字段须在 `room.ts` 的 `loadRoom` 中补默认值（如 `room.dealer ??= 0`）。
   - IndexedDB `queyou-history` v1（store `games`，索引 `date`，保留最近 100 局）。记录中每一步存有
     `botView` 和动作，整局另存最终的 `TableView`（`final`），结构变化会使已保存对局无法复盘（只增可选字段时例外，如 `final` 的 `latest`/`reveal`，旧记录没有）。需提升数据库版本并在 `upgrade` 中处理。
   - localStorage `queyou.look.v1`（外观，`{ theme, tiles }`，两项分别校验，无效项回到默认）。
