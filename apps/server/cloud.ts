@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage } from "node:http";
 import { isIPv6 } from "node:net";
 import { mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { Server, type Socket } from "socket.io";
-import { protocolVersion, type Commands, type Refusal, type Updates } from "../../packages/lan/protocol.ts";
+import { bots, defaults, protocolVersion, type Commands, type Refusal, type Updates } from "../../packages/lan/protocol.ts";
 import { loadRoom, newRoom, openRoom, socketOptions, type Heartbeat, type RoomState } from "./room.ts";
 
 // 手机流量下网络切换频繁，心跳放宽，短暂断网不算掉线。
@@ -148,6 +148,11 @@ export function serveCloud(config: CloudConfig) {
       continue;
     }
     state.id = id;
+    // 云端只跑普通/困难电脑：存档里的其他难度（手改的文件）改为困难，不在服务器上开 worker。
+    state.profiles ??= structuredClone(defaults);
+    for (const seat of bots) {
+      if (!(cloudLevels as readonly string[]).includes(state.profiles[seat]?.level)) state.profiles[seat] = { ...defaults[seat], level: "困难" };
+    }
     const valid = typeof state.code === "string" && codePattern.test(state.code);
     if (!valid) state.code = newCode();
     const { room } = open(state);

@@ -340,7 +340,10 @@ test("恢复时跳过读不了的存档和没有房主的存档，补上的邀�
   mkdirSync(`${dataDir}/rooms`);
   writeFileSync(`${dataDir}/rooms/0000000a.json`, "{ 坏的");
   writeFileSync(`${dataDir}/rooms/0000000b.json`, JSON.stringify({ players: [null, null, null, null], revision: 0 }));
-  writeFileSync(`${dataDir}/rooms/0000000c.json`, JSON.stringify({ players: [{ key: key(1), name: "房主" }, null, null, null], revision: 0 }));
+  writeFileSync(`${dataDir}/rooms/0000000c.json`, JSON.stringify({
+    players: [{ key: key(1), name: "房主" }, null, null, null], revision: 0,
+    profiles: { 1: { level: "大师", style: "均衡" }, 2: { level: "普通", style: "防守" }, 3: { level: "专家", style: "大牌" } },
+  }));
   const c = await serve({}, dataDir);
   try {
     assert.deepEqual(c.files().sort(), ["0000000a.json.bad", "0000000c.json"]);
@@ -349,6 +352,10 @@ test("恢复时跳过读不了的存档和没有房主的存档，补上的邀�
     const host = c.connectAs({ key: key(1), room: "0000000c", code: "0".repeat(32) });
     await until(() => !!host.last());
     assert.deepEqual(host.last()?.invite, { room: "0000000c", code });
+    // 存档里的高难度电脑改为困难，其他保持不变。
+    assert.deepEqual(host.last()?.profiles, {
+      1: { level: "困难", style: "速攻" }, 2: { level: "普通", style: "防守" }, 3: { level: "困难", style: "大牌" },
+    });
   } finally {
     await c.close();
   }
