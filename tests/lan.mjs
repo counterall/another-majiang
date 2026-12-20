@@ -267,8 +267,16 @@ async function buttons() {
     assert.deepEqual(await faces(named("吃 四万五万六万")), pick(1, 3));
     assert.deepEqual(await faces(named("吃 五万六万七万")), pick(0, 3));
     assert.equal(await named("过").locator(".face").count(), 0);
-    // 按钮显示的文字只有动作名，牌面靠 aria-label 读出。
-    assert.equal(await named("吃 四万五万六万").textContent(), "吃");
+    // 三种吃法合进一个「吃」框：只有一个「吃」字，吃法按钮里只有牌面，靠 aria-label 读出。
+    const chi = page.getByRole("group", { name: "吃", exact: true });
+    assert.equal(await page.locator("nav .chi").count(), 1);
+    assert.equal(await chi.textContent(), "吃");
+    assert.deepEqual(await chi.getByRole("button").evaluateAll(items => items.map(b => b.getAttribute("aria-label"))),
+      ["吃 三万四万五万", "吃 四万五万六万", "吃 五万六万七万"]);
+    assert.equal(await named("吃 四万五万六万").textContent(), "");
+    // 「吃」框放在第一个吃动作原来的位置：碰、明杠、吃框、过。
+    assert.deepEqual(await page.locator("nav > :is(button, .chi)").evaluateAll(items => items.map(e => e.getAttribute("aria-label"))),
+      ["碰", "明杠", "吃", "过"]);
     // 窗口牌画进房主的牌河并加金边，全桌只有这一张。
     assert.deepEqual(await page.locator(".river .face.latest").evaluateAll(items => items.map(f => f.ariaLabel)), ["五万"]);
     await checkNavLayout(page, "六个按钮的响应窗口");
@@ -361,6 +369,13 @@ async function multiWin() {
       assert.ok(events.pops.every(pop => !pop.overlay && pop.inert),
         "一炮多响应先弹字，提示区与手牌 inert，结算延后");
       assert.equal(await page.locator("article .reveal").count(), 2);
+      // 两位胡牌者的 1.5 倍立体亮牌：844×390 下牌宽取下限 21px，页面不出现滚动溢出（结算框自身可纵向滚动）。
+      const shown = await page.evaluate(() => ({
+        widths: [...document.querySelectorAll("article .reveal .face")].map(f => f.offsetWidth),
+        fits: document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight,
+      }));
+      assert.ok(shown.fits, "两位胡牌者的结算亮牌不应产生滚动溢出");
+      assert.ok(shown.widths.length === 28 && shown.widths.every(w => Math.abs(w - 21) <= 1), `亮牌宽度：${shown.widths}`);
       const delay = events.reveals[0] - Math.max(...events.pops.map(pop => pop.time));
       assert.ok(delay >= 1400 && delay <= 3000,
         `一炮多响的结算也应等弹字播完（约 1.6 秒）：${Math.round(delay)}ms`);

@@ -60,8 +60,22 @@ async function checkNav(page) {
     // 牌面要真的画出来：3D 模式的提示区样式曾把按钮里的牌面也当作状态胶囊处理。
     shown: [...b.querySelectorAll(".face")].every(f => f.checkVisibility() && f.offsetWidth > 4),
     picks: b.querySelectorAll(".face.pick").length,
-    font: parseFloat(getComputedStyle(b).fontSize), height: b.offsetHeight,
+    // 牌间距：相邻两张牌的布局间隔（按钮里的牌横排）。
+    gaps: [...b.querySelectorAll(".face")].slice(1).map(f => f.offsetLeft - f.previousElementSibling.offsetLeft - f.previousElementSibling.offsetWidth),
+    inChi: !!b.closest(".chi"),
+    font: parseFloat(getComputedStyle(b).fontSize), height: (b.closest(".chi") ?? b).offsetHeight,
   })));
+  // 多种吃法合进一个「吃」框：只有一个「吃」字，每种吃法一个只画三张牌的按钮。
+  const chis = await page.locator("nav .chi").evaluateAll(items => items.map(c => ({
+    label: c.getAttribute("aria-label"), role: c.getAttribute("role"), text: c.textContent,
+    buttons: c.querySelectorAll("button").length,
+  })));
+  const chiButtons = buttons.filter(b => b.label?.startsWith("吃 "));
+  assert.ok(chis.length <= 1, "提示区最多一个「吃」框");
+  if (chiButtons.length) {
+    assert.deepEqual(chis, [{ label: "吃", role: "group", text: "吃", buttons: chiButtons.length }]);
+    assert.ok(chiButtons.every(b => b.inChi && b.text === ""), "吃法按钮都在「吃」框里且没有文字");
+  } else assert.equal(chis.length, 0);
   const expectedFont = Math.max(13, Math.min(handWidth * .3, 24));
   for (const b of buttons) {
     assert.ok(Math.abs(b.font - expectedFont) <= .5, `按钮字号 ${b.font} 应约为 ${expectedFont}`);
@@ -69,14 +83,17 @@ async function checkNav(page) {
       assert.ok(b.height >= 43.5, `打出按钮至少 44px 高，实际 ${b.height}`);
       continue;
     }
-    const kind = b.text;
+    // 吃法按钮没有文字，动作种类取读屏名第一个空格前的部分。
+    const kind = b.label.split(" ")[0];
     assert.ok(kind in faceCounts, `未知动作按钮：${JSON.stringify(b)}`);
     assert.equal(b.faces, faceCounts[kind], `${kind} 按钮的牌面张数`);
     for (const width of b.faceWidths) {
       assert.ok(Math.abs(width - handWidth * .8) <= 1,
         `${kind} 按钮牌面宽度 ${width} 应约为手牌 ${handWidth} 的 80%`);
     }
-    if (!b.faces) assert.ok(b.height >= 43.5, `${kind} 纯文字按钮至少 44px 高，实际 ${b.height}`);
+    for (const gap of b.gaps) assert.ok(gap >= handWidth * .8 * .06, `${kind} 按钮牌间距 ${gap} 应不小于牌宽的 6%`);
+    if (kind !== "吃") assert.equal(b.text, kind, "按钮文字只有动作名");
+    assert.ok(b.height >= 43.5, `${kind} 按钮（「吃」框）至少 44px 高，实际 ${b.height}`);
     assert.ok(b.hidden, "按钮里的牌面应对读屏隐藏");
     assert.ok(b.shown, `${kind} 按钮里的牌面应可见`);
     assert.equal(b.label, b.label.trim());
@@ -173,6 +190,24 @@ async function checkNav(page) {
     }
     for (const badge of layout.badges) assert.ok(!overlap(b, badge), "提示区按钮不应压住名牌");
     if (layout.footer) assert.ok(!overlap(b, layout.footer), "提示区按钮不应压住手牌");
+  }
+}
+// 结算亮牌是 1.5 倍大的立体牌：牌宽 clamp(21px, 4.8 vmin, 45px)（vmin 取 #root 布局尺寸），牌间距不小于牌宽的 6%。
+async function checkReveal(page) {
+  const rows = await page.locator("article .reveal").evaluateAll(items => {
+    const root = document.getElementById("root");
+    const vmin = Math.min(root.offsetWidth, root.offsetHeight) / 100;
+    return items.map(row => ({
+      expected: Math.max(21, Math.min(4.8 * vmin, 45)),
+      widths: [...row.querySelectorAll(".face")].map(f => f.offsetWidth),
+      gaps: [...row.querySelectorAll(".group")].flatMap(g => [...g.children].slice(1)
+        .filter(f => f.offsetTop === f.previousElementSibling.offsetTop)
+        .map(f => f.offsetLeft - f.previousElementSibling.offsetLeft - f.previousElementSibling.offsetWidth)),
+    }));
+  });
+  for (const { expected, widths, gaps } of rows) {
+    for (const width of widths) assert.ok(Math.abs(width - expected) <= 1, `亮牌宽度 ${width} 应约为 ${expected}`);
+    for (const gap of gaps) assert.ok(gap >= expected * .06, `亮牌牌间距 ${gap} 应不小于牌宽的 6%`);
   }
 }
 // 校验记录到的弹字：字号公式、放大到 1.15 倍仍在牌桌内，3D 贴边座位按贴边一侧对齐。
@@ -404,6 +439,8 @@ try {
     assert.equal(await page.locator(".center").count(), 0);
     assert.equal(await page.locator(".dealer").count(), 1);
     assert.equal(await page.locator(".s0 .dealer").textContent(), "庄");
+    // 名牌不显示风位：只有名字（电脑带难度）、分数和庄家印章。
+    for (const text of await page.locator(".badge").allTextContents()) assert.doesNotMatch(text, /[东南西北]/, `名牌不应显示风位：${text}`);
     assert.equal(await hand.count(), 14);
     assert.ok(await page.evaluate(fits));
     assert.deepEqual(await page.evaluate(shellOf), { rotated: touch && height > width, exact: true });
@@ -530,6 +567,7 @@ try {
     const rows = page.locator("article .reveal");
     assert.equal(await rows.count(), winners ? winners.replace(/胡牌$/, "").split("、").length : 0);
     for (const row of await rows.all()) assert.equal(await row.locator(".face.pick").count(), 1);
+    await checkReveal(page);
     assert.ok(await page.evaluate(fits), "结算弹窗不应产生滚动溢出");
     await page.getByText("再来一局").scrollIntoViewIfNeeded();
     assert.ok(await page.getByText("再来一局").isVisible());
@@ -585,6 +623,9 @@ try {
     await hand.first().waitFor();
     assert.equal(await page.locator(".immersive").count(), 0);
     await page.locator(".center").waitFor();
+    // 二维名牌同样不显示风位，庄家印章仍在。
+    assert.equal(await page.locator(".s0 .badge .dealer").textContent(), "庄");
+    for (const text of await page.locator(".badge").allTextContents()) assert.doesNotMatch(text, /[东南西北]/, `名牌不应显示风位：${text}`);
     const blessing = page.locator(".blessing");
     const text = await blessing.textContent();
     assert.ok(blessings.includes(text), `吉祥话应在列表中：${text}`);
@@ -654,6 +695,7 @@ try {
       }
     }
     assert.equal(await page.locator("article p b").count(), 4);
+    await checkReveal(page);
     assert.ok(navChecked > navBefore, "二维牌桌固定种子应出现提示区动作按钮");
     const pops2 = await page.evaluate(() => window.pops);
     assert.ok(pops2.length > 0, "二维牌桌固定种子应出现弹字");

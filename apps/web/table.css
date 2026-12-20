@@ -4,36 +4,33 @@
   --felt-1: #20816a; --felt-2: #0c5447; --felt-3: #06392f; --rim: #593a29;
   --trim: #bc9559; --accent: #f9cd79; --metal-1: #ffedb6; --metal-2: #ddab57;
   --sky-1: #587488; --sky-2: #0b2336; --sky-3: #030e1a; --chip-1: #19455b; --chip-2: #041725;
-  --disc-1: #289b9e; --disc-2: #113c53;
 }
 [data-theme="中国红"] {
   --bg: #1d0707; --page: #3b1110; --panel: #3d1214; --panel-2: #2a0b0c;
   --felt-1: #b3323a; --felt-2: #861b22; --felt-3: #560d13; --rim: #3a170d;
   --trim: #d6a956; --accent: #f8d283; --metal-1: #ffedb6; --metal-2: #ddab57;
   --sky-1: #8c4a3f; --sky-2: #3a0e11; --sky-3: #160405; --chip-1: #6e2024; --chip-2: #2a0709;
-  --disc-1: #b98a3e; --disc-2: #5a2a10;
 }
 [data-theme="绛紫"] {
   --bg: #130a1a; --page: #2c1838; --panel: #2e1a3a; --panel-2: #1d0f27;
   --felt-1: #7c4c96; --felt-2: #552a6e; --felt-3: #33164a; --rim: #2a1a30;
   --trim: #c3c8d2; --accent: #eadcff; --metal-1: #f6f7fa; --metal-2: #aeb4c0;
   --sky-1: #6c5a88; --sky-2: #24133a; --sky-3: #0c0616; --chip-1: #4a2c66; --chip-2: #1a0c28;
-  --disc-1: #8d6fb5; --disc-2: #3a2356;
 }
 /* 牌型：只换牌身与牌背，牌面图案不变。 */
 :root, [data-tiles="象牙翡翠"] {
   --face-1: #fffff8; --face-2: #f8edd1; --side: #b7a88c;
-  --back-1: #257e73; --back-2: #12423d; --back-line: #c9b780; --back-grain: none;
+  --back-1: #257e73; --back-2: #12423d; --back-line: #c9b780; --back-grain: none; --tile-line: var(--side);
 }
 [data-tiles="竹背"] {
   --face-1: #fffdf2; --face-2: #f5e8c4; --side: #b39c6a;
-  --back-1: #ddb75e; --back-2: #a47f2e; --back-line: #6b5420;
+  --back-1: #ddb75e; --back-2: #a47f2e; --back-line: #6b5420; --tile-line: var(--side);
   --back-grain: repeating-linear-gradient(90deg, #0000 0 3px, #5c46181c 3px 4px),
     linear-gradient(#0000 46%, #6b54204d 46% 54%, #0000 54%);
 }
 [data-tiles="黑金"] {
   --face-1: #fffff8; --face-2: #f2ead6; --side: #a89c84;
-  --back-1: #3a3a3e; --back-2: #0c0c0e; --back-line: #e2b85c; --back-grain: none;
+  --back-1: #3a3a3e; --back-2: #0c0c0e; --back-line: #e2b85c; --back-grain: none; --tile-line: var(--back-line);
 }
 @font-face {
   font-family: "LXGW WenKai Queyou";
@@ -81,6 +78,7 @@ main {
   grid-template-rows: auto 1fr auto auto;
   /* 手牌牌面宽度：2D 的 footer 与提示区按钮都从这里取，3D 在 immersive.css 中覆盖。 */
   --hand: min(6.35 * var(--vw), 9.5 * var(--vh), 86px);
+  --gold: color-mix(in srgb, var(--accent) 80%, #fff);
   background: linear-gradient(115deg, var(--bg), var(--page), var(--bg));
   user-select: none;
 }
@@ -138,11 +136,12 @@ button:disabled { cursor: default }
 .s1 { right: 2%; padding-right: 5% }
 .s3 { left: 2%; padding-left: 5% }
 .badge { position: relative; background: color-mix(in srgb, var(--panel-2) 70%, transparent); border: 1px solid #ffffff40; border-radius: 2em; padding: .2em .8em; font-size: clamp(12px, 2.6cqh, 17px) }
-.badge b { position: relative; color: var(--accent) }
 .badge .bot-level { color: var(--accent); font-size: .9em }
+/* 庄家：贴在名牌右上角的小印章（两种牌桌相同）。 */
 .dealer {
-  display: inline-block; margin-left: .3em; padding: 0 .25em; border-radius: .3em;
-  font: bold .75em/1.35 sans-serif; font-style: normal; color: #4a1608; background: var(--metal-2);
+  position: absolute; top: -.55em; right: -.5em; padding: .1em .22em; border-radius: .25em;
+  font: bold .62em/1.2 serif; font-style: normal; color: #ffe9b8; background: #a8231b;
+  border: 1px solid var(--metal-1); box-shadow: 0 .1em .25em #0009; rotate: 8deg; pointer-events: none;
 }
 /* 吃碰杠胡自摸弹字：贴在名牌朝牌桌中间的一侧，只动画 transform/opacity，不接收点击。 */
 .call-pop {
@@ -206,17 +205,47 @@ button:disabled { cursor: default }
    用 outline，不改变牌的尺寸和布局。 */
 .face.latest { outline: max(2px, calc(var(--w) * .07)) solid var(--metal-2); outline-offset: 1px }
 .face.pick { outline: 2px solid var(--metal-2); outline-offset: 1px }
-/* 提示区按钮：文字约手牌宽度的 30%（13–24px），按钮里的牌面为手牌宽度的 80%；放不下时换行。 */
-nav button {
-  flex: none; padding: .35em .8em;
+/* 提示区按钮：外观同 3D 名牌（--chip 渐变底、--trim 细边、内高光），可点的按钮再加金色描边和凸起的阴影，
+   与只显示文字的状态胶囊（nav > span）区分；悬停/按下只提亮、下沉，不用 .active 的金光（那是轮到谁）。
+   文字约手牌宽度的 30%（13–24px），按钮里的立体牌为手牌宽度的 80%，牌间距 0.08 牌宽；放不下时换行。 */
+nav :is(button, .chi) {
+  --w: calc(var(--hand) * .8);
+  flex: none; min-height: 44px; padding: .35em .8em; border-radius: .8em;
   font-size: max(13px, min(calc(var(--hand) * .3), 24px));
+  color: #f0fcff; background: linear-gradient(160deg, var(--chip-1), var(--chip-2));
+  border: 1px solid var(--metal-2);
+  box-shadow: inset 0 1px #ffffff38, 0 0 0 1px color-mix(in srgb, var(--trim) 35%, transparent),
+    0 .16em 0 color-mix(in srgb, var(--chip-2) 60%, #000), 0 .3em .55em #000a;
 }
-nav button:not(:has(.face)) { min-height: 44px }
-nav button:has(.face) { display: inline-flex; align-items: center; gap: 1px; padding-block: .2em }
-nav button .face { --w: calc(var(--hand) * .8); box-shadow: 0 1px var(--side) }
-nav button .face:first-of-type { margin-left: .4em }
-nav button .face.pick { outline-width: max(2px, calc(var(--w) * .05)) }
-nav .gold .face.pick { outline-color: #7a4a0c }
+nav button.gold { color: var(--gold) }
+nav :is(button, .chi) { transition: translate .08s, box-shadow .08s }
+nav > button:enabled:active, nav .chi:has(button:active) {
+  translate: 0 .12em;
+  box-shadow: inset 0 1px #ffffff38, 0 0 0 1px color-mix(in srgb, var(--trim) 35%, transparent),
+    0 .04em 0 color-mix(in srgb, var(--chip-2) 60%, #000), 0 .12em .3em #000a;
+}
+nav button:has(.face) { display: inline-flex; align-items: center; gap: calc(var(--w) * .08); padding-block: .25em }
+nav > button .face:first-of-type { margin-left: .4em }
+/* 「吃」框：一个「吃」字加每种吃法一个按钮（只有三张牌），按钮之间用细竖线隔开，各自可点。 */
+nav .chi { display: inline-flex; align-items: stretch; padding: 0; overflow: hidden; color: var(--gold); font-weight: bold }
+nav .chi > span { display: flex; align-items: center; padding: 0 .4em 0 .8em }
+nav .chi button {
+  min-height: 0; padding: .25em .55em; border: 0; border-left: 1px solid color-mix(in srgb, var(--trim) 55%, transparent);
+  border-radius: 0; box-shadow: none; translate: none; background: none;
+}
+nav .chi button:enabled:hover { filter: none; background: #ffffff1c }
+nav .chi > span + button { border-left: 0 }
+/* 立体牌（只用于提示区和结算亮牌）：牌面渐变，下面叠牌身侧面（--side）和牌背（--back-1/--back-2）两层厚度，
+   再加落地阴影，全部按 --w 计算；黑金牌型在两层之间多一道 --back-line 金线（--tile-line）。
+   厚度由 margin-bottom 让出，不压到下面的内容。 */
+:is(nav, article .reveal) .face {
+  margin-bottom: calc(var(--w) * .2);
+  box-shadow: inset 0 calc(var(--w) * .03) #ffffffb0, inset 0 calc(var(--w) * -.02) #0000001a,
+    0 calc(var(--w) * .07) var(--side), 0 calc(var(--w) * .09) var(--tile-line),
+    0 calc(var(--w) * .13) var(--back-1), 0 calc(var(--w) * .16) var(--back-2),
+    0 calc(var(--w) * .2) calc(var(--w) * .1) #000a;
+}
+:is(nav, article .reveal) .face.pick { outline: max(2px, calc(var(--w) * .05)) solid var(--metal-2); outline-offset: 1px }
 @keyframes land { from { opacity: .4; transform: translateY(-10px) } }
 nav { color: #d3e5d6; flex-wrap: wrap; justify-content: safe center; white-space: nowrap }
 main:not(.immersive) nav { min-height: max(42px, 8 * var(--vh)) }
@@ -232,8 +261,9 @@ article button { margin: 4px }
 /* 结算亮牌：每位胡牌者一行，副露、排好序的手牌、加金框的胡牌张。 */
 article .reveal {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .3em .5em;
-  margin: .5em 0; --w: clamp(14px, 3.2 * var(--vmin), 30px);
+  margin: .5em 0; --w: clamp(21px, calc(4.8 * var(--vmin)), 45px);
 }
+article .reveal .group { gap: calc(var(--w) * .08) }
 article .reveal > span:first-child { color: var(--accent) }
 article .reveal .group { margin: 0 }
 article .reveal .face.pick { margin-left: .3em }
