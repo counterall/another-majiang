@@ -27,6 +27,7 @@ import { clearTotals, countRound, loadTotals, saveTotals, singleNames, totalsByS
 // 模块导入时就设置主题，首屏不会先闪一下默认配色。
 applyLook(getLook());
 
+// saveGame 与 Table 的 names 要可变数组，singleNames 是只读元组。
 const singleNameList = [...singleNames];
 const singleHumans = [true, false, false, false];
 const score = (n: number) => n > 0 ? `+${n}` : n;

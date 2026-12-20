@@ -115,7 +115,7 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
 - **弹字与胡牌动画（`callPop.ts`、`Pops.tsx`）。** `popCalls` 把吃/碰/杠（含明杠、暗杠、补杠，都显示「杠」）归为
   `kind: "text"`，胡/自摸归为 `kind: "win"`。它们都渲染在 `main` 下铺满的 `.pops` 层（`aria-hidden`、不接收点击、
   裁掉溢出），不在 `.seat` 里：每个元素带 `data-seat`（相对座位 `s0`–`s3`）和 `data-call`（报牌文字）。
-  **自己的报牌不弹出**：`useCallPop` 按 `round.me` 过滤掉自己的吃碰杠胡/自摸（报牌语音照常），`Pops` 里不再过滤。
+  **自己的报牌不弹出**：`useCallPop` 按 `round.me` 过滤掉自己的吃碰杠胡/自摸（报牌语音照常），不在 `Pops` 里过滤。
   弹字是 `<strong class="call-pop">`，胡牌是不含文字的 `<div class="call-pop win">`（DOM 粒子：`i` 烟花光点、`b` 彩带，
   只动画 transform/opacity，固定伪随机布局，不调用 `Math.random`），一炮多响每位胡牌者各一个，减少动态效果时不渲染。
   位置是该家手牌中心：`placePops` 在每次渲染和尺寸变化后（排在 3D 重绘之后）测量，写成 `.pops` 上的 `--s0x`/`--s0y`…；
