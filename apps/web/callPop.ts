@@ -23,14 +23,14 @@ export function popCalls(before: TableView, after: TableView): PopCall[] {
   });
 }
 
-// 有人吃、碰、杠、胡或自摸时返回要弹出的内容。单机每次渲染都会新建视图，所以只在比较出报牌时更新，
-// 结果为空时不清除，由计时器移除。
+// 别人吃、碰、杠、胡或自摸时返回要弹出的内容；自己的报牌不弹字、不放烟花（语音照常）。
+// 单机每次渲染都会新建视图，所以只在比较出报牌时更新，结果为空时不清除，由计时器移除。
 export function useCallPop(round: TableView) {
   const previous = useRef(round);
   const nextId = useRef(0);
   const [pops, setPops] = useState<CallPop[]>([]);
   useEffect(() => {
-    const calls = popCalls(previous.current, round);
+    const calls = popCalls(previous.current, round).filter(call => call.seat !== round.me);
     previous.current = round;
     if (!calls.length) return;
     setPops(calls.map(call => ({ ...call, id: ++nextId.current })));

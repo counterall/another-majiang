@@ -211,6 +211,7 @@ async function checkReveal(page) {
 // 校验记录到的弹字与胡牌动画：字号为原来的 70%，中心对准该家手牌中心（夹紧后），放大到 1.15 倍仍在牌桌内。
 function checkPops(pops, label) {
   for (const pop of pops) {
+    assert.notEqual(pop.seat, "s0", `${label}自己的${pop.text}不应弹字或放烟花`);
     assert.ok(["吃", "碰", "杠", "胡", "自摸"].includes(pop.text), `未知弹字：${pop.text}`);
     assert.equal(pop.kind, pop.text === "胡" || pop.text === "自摸" ? "win" : "text", `${pop.text} 的类型`);
     assert.equal(pop.hidden, "true");
@@ -282,7 +283,7 @@ const installPops = () => {
         const root = document.getElementById("root");
         const seat = node.dataset.seat;
         const immersive = !!document.querySelector(".immersive");
-        // 手牌中心：自己取 footer 暗手按钮，2D 对手取 .rack；3D 对手在画布里，不比较。
+        // 手牌中心：自己取 footer 暗手按钮（自己的报牌不弹出，正常不会用到），2D 对手取 .rack；3D 对手在画布里，不比较。
         const target = seat === "s0" ? centerOf([...document.querySelectorAll("footer > button")]) :
           immersive ? null : centerOf([document.querySelector(`.${seat} > .rack`)]);
         window.pops.push({ text: node.dataset.call, kind: node.matches(".win") ? "win" : "text",
@@ -300,6 +301,33 @@ const installPops = () => {
     }
   }).observe(document, { childList: true, subtree: true });
 };
+// 单机结算行「本局 +3 · 累计 +12」：按座位返回 [本局, 累计]；名牌显示累计。
+async function settlementTotals(page) {
+  return (await page.locator("article p b").allTextContents()).map(text => {
+    const m = text.match(/^本局 ([+-]?\d+) · 累计 ([+-]?\d+)$/);
+    assert.ok(m, `结算行格式：${text}`);
+    return [Number(m[1]), Number(m[2])];
+  });
+}
+const badgeTotals = async page => (await page.locator(".badge em").allTextContents()).map(Number);
+const storedTotals = async page => JSON.parse(await page.evaluate(() => localStorage.getItem("queyou.totals.v1")));
+// 第一局结束：累计等于本局得失（零和），名牌与 localStorage 一致，下一局庄家已保存。
+async function checkFirstTotals(page, dealer) {
+  const rows = await settlementTotals(page);
+  assert.deepEqual(rows.map(([, total]) => total), rows.map(([round]) => round), "第一局的累计应等于本局得失");
+  assert.equal(rows.reduce((sum, [round]) => sum + round, 0), 0, "本局得失零和");
+  assert.deepEqual(await badgeTotals(page), rows.map(([, total]) => total), "名牌应显示累计");
+  const stored = await storedTotals(page);
+  assert.deepEqual(stored.scores, { 你: rows[0][1], 小林: rows[1][1], 老周: rows[2][1], 阿晴: rows[3][1] });
+  assert.equal(stored.dealer, dealer, "应保存下一局的庄家");
+  return rows.map(([, total]) => total);
+}
+// 刚打完的一局的结算：胡牌者名单（流局为空）。
+async function winnersOf(page) {
+  const result = await page.locator("article h2").textContent();
+  return result === "流局" ? [] :
+    (await page.locator("article p").first().textContent()).split(" · ").at(-1).replace(/胡牌$/, "").split("、");
+}
 const lookOf = page => page.locator("html").evaluate(html => [html.dataset.theme, html.dataset.tiles,
   getComputedStyle(html).getPropertyValue("--felt-1").trim(), document.querySelector("meta[name=theme-color]").content]);
 // 安全区模拟：覆盖 :root 上原始的 --screen-*（桌面浏览器的 env(safe-area-inset-*) 全为 0）。
@@ -572,9 +600,10 @@ try {
     }
     const pops = await page.evaluate(() => window.pops);
     assert.ok(pops.some(pop => pop.kind === "text"), "固定种子应出现吃碰杠");
-    for (const seat of ["s0", "s1", "s2", "s3"]) {
+    // 自己的吃碰杠胡不弹字、不放烟花；别人的补杠不新增副露，所以弹字次数不少于副露数。
+    assert.equal(pops.filter(pop => pop.seat === "s0").length, 0, "自己的报牌不应弹字或放烟花");
+    for (const seat of ["s1", "s2", "s3"]) {
       const melds = await page.locator(`.${seat} .rack .group`).count();
-      // 补杠不新增副露，所以弹字次数不少于副露数。
       assert.ok(pops.filter(pop => pop.seat === seat && pop.kind === "text").length >= melds, `${seat} 每次吃碰杠都应弹字`);
     }
     checkPops(pops, "3D");
@@ -587,6 +616,11 @@ try {
     const result = await page.locator("article h2").textContent();
     const winners = result === "流局" ? "" : (await page.locator("article p").first().textContent()).split(" · ").at(-1);
     const kept = winners.includes("你");
+    // 累计积分：第一局结束即计入，庄家一起保存。
+    const firstTotals = await checkFirstTotals(page, kept ? 0 : 1);
+    if (winners && !(await winnersOf(page)).some(name => name !== "你")) {
+      assert.ok(!pops.some(pop => pop.kind === "win"), "只有自己胡牌时不放烟花");
+    }
     // 结算亮牌：每位胡牌者一行，胡牌张加金框；流局不亮牌。仍不出现滚动溢出，「再来一局」可点到。
     const rows = page.locator("article .reveal");
     assert.equal(await rows.count(), winners ? winners.replace(/胡牌$/, "").split("、").length : 0);
@@ -606,18 +640,43 @@ try {
     await page.locator(`.${kept ? "s0" : "s1"} .dealer`).waitFor();
     assert.equal(await page.locator(".dealer").count(), 1);
     assert.equal(await hand.count(), kept ? 14 : 13);
-    // 暂停菜单中途重新开局，庄家不变。
+    assert.deepEqual(await badgeTotals(page), firstTotals, "新的一局名牌仍显示累计");
+    // 暂停菜单中途重新开局，庄家不变；这局已付的杠钱计入累计（名牌显示的累计 + 本局目前得失原样保留）。
     await press(settings);
+    await page.getByRole("dialog").waitFor();
+    const midTotals = await badgeTotals(page);
     await press(page.getByRole("button", { name: "重新开局" }));
     await page.getByRole("dialog").waitFor({ state: "hidden" });
     assert.equal(await page.locator(`.${kept ? "s0" : "s1"} .dealer`).count(), 1);
     assert.equal(await page.locator(".dealer").count(), 1);
     assert.equal(await hand.count(), kept ? 14 : 13);
+    assert.deepEqual(await badgeTotals(page), midTotals, "中途重开应计入已付的杠钱");
+    // 刷新后累计积分和庄家仍在（进行中的那局不恢复）。
     await page.reload();
+    await hand.first().waitFor();
+    assert.deepEqual(await badgeTotals(page), midTotals, "刷新后累计积分仍在");
+    assert.equal(await page.locator(`.${kept ? "s0" : "s1"} .dealer`).count(), 1, "刷新后按保存的庄家开局");
+    assert.equal(await hand.count(), kept ? 14 : 13);
     await press(settings);
     await press(page.getByText("战绩与复盘"));
     await page.locator(".game-row").waitFor();
     assert.equal(await page.locator(".game-row").count(), 1);
+    await press(page.getByRole("dialog", { name: "战绩与复盘" }).getByRole("button", { name: "关闭" }));
+    // 积分清零要点两次；庄家不变。
+    await press(page.getByRole("button", { name: "积分清零" }));
+    assert.deepEqual(await badgeTotals(page), midTotals, "点一次只变成确认，不清零");
+    await press(page.getByRole("button", { name: "确认清零" }));
+    assert.deepEqual(await badgeTotals(page), [0, 0, 0, 0]);
+    assert.deepEqual(Object.values((await storedTotals(page)).scores), [0, 0, 0, 0]);
+    assert.equal((await storedTotals(page)).dealer, kept ? 0 : 1, "清零时庄家不变");
+    assert.ok(await page.getByRole("button", { name: "积分清零" }).isVisible());
+    // 宽数字也不产生滚动溢出。
+    await page.evaluate(() => localStorage.setItem("queyou.totals.v1",
+      JSON.stringify({ scores: { 你: 128, 小林: -128, 老周: 1024, 阿晴: -1024 }, dealer: 0, counted: "" })));
+    await page.reload();
+    await hand.first().waitFor();
+    assert.deepEqual(await page.locator(".badge em").allTextContents(), ["+128", "-128", "+1024", "-1024"]);
+    assert.ok(await page.evaluate(fits), "宽的累计分不应产生滚动溢出");
     assert.deepEqual(errors, []);
     console.log(`${width}×${height} ${touch ? "触屏" : "鼠标"}：结算及再开局通过`);
     await page.close();
@@ -724,8 +783,31 @@ try {
     const pops2 = await page.evaluate(() => window.pops);
     assert.ok(pops2.length > 0, "二维牌桌固定种子应出现弹字");
     checkPops(pops2, "二维");
-    assert.ok(pops2.some(pop => pop.kind === "win"), "结束时应在胡牌者手牌中间放烟花彩带");
+    const winners2 = await winnersOf(page);
+    if (winners2.some(name => name !== "你")) assert.ok(pops2.some(pop => pop.kind === "win"), "别人胡牌时应在胡牌者手牌中间放烟花彩带");
+    else assert.ok(!pops2.some(pop => pop.kind === "win"), "只有自己胡或流局时不放烟花");
+    await checkFirstTotals(page, winners2.includes("你") ? 0 : 1);
     assert.ok(await page.evaluate(fits));
+    // 二维牌桌：积分清零两步生效；宽数字不溢出；保存的数据无效时回到 0 并提示。
+    await page.getByText("再来一局").click();
+    await page.getByRole("button", { name: /对手设置/ }).click();
+    await page.getByRole("button", { name: "积分清零" }).click();
+    await page.getByRole("button", { name: "确认清零" }).click();
+    assert.deepEqual(await badgeTotals(page), [0, 0, 0, 0]);
+    await page.getByText("继续游戏").click();
+    await page.evaluate(() => localStorage.setItem("queyou.totals.v1",
+      JSON.stringify({ scores: { 你: 128, 小林: -128, 老周: 1024, 阿晴: -1024 }, dealer: 3, counted: "" })));
+    await page.reload();
+    await hand.first().waitFor();
+    assert.deepEqual(await page.locator(".badge em").allTextContents(), ["+128", "-128", "+1024", "-1024"]);
+    assert.equal(await page.locator(".s3 .dealer").count(), 1, "按保存的庄家开局");
+    assert.ok(await page.evaluate(fits), "宽的累计分不应产生滚动溢出");
+    await page.evaluate(() => localStorage.setItem("queyou.totals.v1", '{"scores":{"你":1.5}}'));
+    await page.reload();
+    await hand.first().waitFor();
+    assert.deepEqual(await badgeTotals(page), [0, 0, 0, 0]);
+    await page.getByRole("button", { name: /对手设置/ }).click();
+    await page.getByText("不能读取累计积分，已从 0 开始。").waitFor();
     assert.deepEqual(errors, []);
     console.log(`${width}×${height} ${touch ? "触屏" : "鼠标"}二维牌桌：外观与吉祥话通过`);
     await page.close();

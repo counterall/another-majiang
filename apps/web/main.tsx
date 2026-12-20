@@ -22,11 +22,13 @@ import "./table.css";
 import { createTable } from "./scene.ts";
 import "./immersive.css";
 import { applyLook, getLook, pickBlessing, setLook, subscribeLook, themeNames, tileNames, type Look } from "./look.ts";
+import { clearTotals, countRound, loadTotals, saveTotals, singleNames, totalsBySeat, type Totals } from "./totals.ts";
 
 // 模块导入时就设置主题，首屏不会先闪一下默认配色。
 applyLook(getLook());
 
-const singleNames = ["你", "小林", "老周", "阿晴"];
+// saveGame 与 Table 的 names 要可变数组，singleNames 是只读元组。
+const singleNameList = [...singleNames];
 const singleHumans = [true, false, false, false];
 const score = (n: number) => n > 0 ? `+${n}` : n;
 const deal = (dealer: Seat = 0) => startRound(Math.random, dealer);
@@ -99,7 +101,9 @@ function River({ river, latest }: { river: Tile[]; latest?: number }) {
 
 function Single() {
   const offline = useOfflineStatus();
-  const [round, setRound] = useState(() => deal());
+  // 累计积分与庄家从 localStorage 读回；进行中的那局不保存，刷新后按保存的庄家开新局。
+  const [{ totals, warning: totalsWarning }, setTotals] = useState(loadTotals);
+  const [round, setRound] = useState(() => deal(totals.dealer));
   const [voices, setVoices] = useState(shuffleVoices);
   const [replay, setReplay] = useState(newReplay);
   // 吉祥话跟随每局的 replay：只在开新局时换一句。
@@ -116,8 +120,18 @@ function Single() {
       setSettings({ profiles: updated, warning: "本地保存失败，设置仅在本次打开页面期间有效。" });
     }
   }
+  function commit(next: Totals) {
+    if (next === totals) return;
+    setTotals({ totals: next, warning: saveTotals(next) ? "" : "本地保存失败，积分仅在本次打开页面期间有效。" });
+  }
   const turn = nextSeat(round);
   const phase = round.phase;
+
+  // 一局进入结束时计入累计并保存下一局的庄家。放在 effect 里，电脑胡牌（effect/worker 里推进的局）也会计入；按局 id 去重。
+  useEffect(() => {
+    if (phase.kind !== "结束" || totals.counted === replay.id) return;
+    commit(countRound(totals, replay.id, round.scores, nextDealer(round)));
+  });
 
   useEffect(() => {
     if (paused || turn === undefined || turn === 0) return;
@@ -147,17 +161,22 @@ function Single() {
   }, [paused, round, turn, phase, profiles]);
 
   return <>
-    <Table key={replay.id} round={tableView(round, 0)} names={singleNames} voices={voices} replay={replay} blessing={blessing}
+    <Table key={replay.id} round={tableView(round, 0)} names={singleNameList} voices={voices} replay={replay} blessing={blessing}
       move={action => {
         const next = advance(round, 0, action);
         setReplay({ ...replay, steps: [...replay.steps, { view: botView(round, 0), action }] });
         setRound(next);
       }}
       restart={() => { pause(false); setReplay(newReplay()); setVoices(shuffleVoices()); setBlessing(pickBlessing());
-        // 一局结束后按胡牌结果换庄；中途重新开局保持当前庄家。
-        setRound(deal(phase.kind === "结束" ? nextDealer(round) : round.dealer));
+        // 一局结束后按胡牌结果换庄；中途重新开局保持当前庄家，这局已经付的杠钱也计入累计。
+        const dealer = phase.kind === "结束" ? nextDealer(round) : round.dealer;
+        commit(countRound(totals, replay.id, round.scores, dealer));
+        setRound(deal(dealer));
       }}
-      single={{ paused, pause, profiles, configure, warning, offline }}/>
+      single={{ paused, pause, profiles, configure, warning, offline, totals: {
+        base: totalsBySeat(totals), counted: totals.counted === replay.id, warning: totalsWarning,
+        clear: () => commit(clearTotals(totals)),
+      } }}/>
   </>;
 }
 
@@ -176,6 +195,8 @@ type BoardProps = {
     paused: boolean; pause: (value: boolean) => void;
     profiles: Opponents; warning: string; offline: string;
     configure: (s: typeof opponents[number], p: Profile) => void;
+    // 累计积分：base 是各座位已计入的累计，counted 表示本局是否已计入（已计入时不再加本局得失）。
+    totals: { base: number[]; counted: boolean; warning: string; clear: () => void };
   };
 };
 
@@ -223,9 +244,10 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
   const pops = useCallPop(round);
   const dealer = round.dealer;
   const { me, phase, actions } = round;
-  // 实时进入有胡牌者的结束时，先让胡牌烟花彩带播完再显示结算；流局、挂载时已结束或减少动态效果（不放烟花）时立即显示。
+  // 实时进入有别人胡牌的结束时，先让胡牌烟花彩带播完再显示结算；自己的胡牌不放烟花，只有自己胡、流局、
+  // 挂载时已结束或减少动态效果（不放烟花）时立即显示。
   const stage = phase.kind !== "结束" ? "play" :
-    "winner" in phase || "winners" in phase ? "win" : "draw";
+    ("winner" in phase && phase.winner !== me) || ("winners" in phase && phase.winners.some(s => s !== me)) ? "win" : "draw";
   const [previousStage, setPreviousStage] = useState(stage);
   const [resultReady, setResultReady] = useState(true);
   if (stage !== previousStage) {
@@ -239,6 +261,11 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
     return () => clearTimeout(timer);
   }, [stage, resultReady]);
   const [saved, setSaved] = useState("");
+  // 单机名牌显示「累计 + 本局目前得失」（杠钱局中结算，会实时变化）；联机只显示本局得失。
+  const totalOf = (s: Seat) => single ? single.totals.base[s] + (single.totals.counted ? 0 : round.scores[s]) : round.scores[s];
+  // 「积分清零」要点两次：第一次变成「确认清零」。
+  const [clearing, setClearing] = useState(false);
+  if (clearing && !paused) setClearing(false);
   useEffect(() => {
     if (phase.kind !== "结束" || !replay) return;
     let active = true;
@@ -405,7 +432,7 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
       {seats.map(s => <div key={s} className={`seat s${(s - me + 4) % 4}`}>
         <div className={turn === s ? "badge active" : "badge"}>
           {/* 名牌只放名字（电脑带难度）和分数，不显示风位；庄家是贴在右上角的小印章。 */}
-          <span>{s === me ? "你" : playerName(s)}</span> <em>{score(round.scores[s])}</em>
+          <span>{s === me ? "你" : playerName(s)}</span> <em>{score(totalOf(s))}</em>
           {s === dealer && <i className="dealer" title="庄家">庄</i>}
         </div>
         <div className="rack">
@@ -471,7 +498,10 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
               <Face tile={t} key={j}/>)}</span>
             <Face tile={w.tile} className="pick"/>
           </div>)}
-          {seats.map(s => <p key={s}>{winds[s]} · {playerName(s)} <b>{score(round.scores[s])} 分</b></p>)}
+          {/* 每个 p 里只有一个 b：E2E 按 article p b 计数。 */}
+          {seats.map(s => <p key={s}>{winds[s]} · {playerName(s)} <b>{single ?
+            `本局 ${score(round.scores[s])} · 累计 ${score(totalOf(s))}` : `${score(round.scores[s])} 分`}</b></p>)}
+          {single?.totals.warning && <p role="alert">{single.totals.warning}</p>}
           {saved === "失败" && <p role="alert">战绩保存失败，请检查本地存储空间。</p>}
           <History current={replay?.id === saved ? saved : undefined}/>
         </> : single && <>
@@ -491,11 +521,15 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
             </div>)}
           </div>
           {single.warning && <p role="alert">{single.warning}</p>}
+          {single.totals.warning && <p role="alert">{single.totals.warning}</p>}
           <p>从各自下次决策起生效，无需重新开局。</p>
           <p>重新开局将放弃本局进度。</p>
           <div><small>{single.offline}</small></div>
           <History/>
           {cloudUrl && <button onClick={() => location.assign(`${import.meta.env.BASE_URL}?cloud`)}>云端联机</button>}
+          <button onClick={() => { if (clearing) single.totals.clear(); setClearing(!clearing); }}>
+            {clearing ? "确认清零" : "积分清零"}
+          </button>
           <button onClick={() => single.pause(false)}>继续游戏</button>
         </>}
         {restart ? <button className="gold" onClick={() => { select(undefined); restart(); }}>
