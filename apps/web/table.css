@@ -49,27 +49,43 @@ body { background: var(--bg); color: #fff4d6; font: 15px "PingFang SC", "Microso
 @property --vw { syntax: "<length>"; inherits: true; initial-value: 0px }
 @property --vh { syntax: "<length>"; inherits: true; initial-value: 0px }
 @property --vmin { syntax: "<length>"; inherits: true; initial-value: 0px }
-#root { width: 100%; height: 100dvh; container: app / size }
+/* 安全区：:root 上保留物理方向的原始值（E2E 覆盖 --screen-* 模拟 env()），#root 映射为布局方向；
+   触屏竖拿旋转后对调（见下面的媒体查询）。布局和 HUD 只用 --safe-*。 */
+:root {
+  --screen-top: env(safe-area-inset-top, 0px); --screen-right: env(safe-area-inset-right, 0px);
+  --screen-bottom: env(safe-area-inset-bottom, 0px); --screen-left: env(safe-area-inset-left, 0px);
+}
+#root {
+  width: 100%; height: 100dvh; container: app / size;
+  --safe-top: var(--screen-top); --safe-right: var(--screen-right);
+  --safe-bottom: var(--screen-bottom); --safe-left: var(--screen-left);
+}
 #root > * { --vw: 1cqw; --vh: 1cqh; --vmin: 1cqmin }
 /* 触屏设备竖拿：整个应用顺时针转 90°，按横屏布局显示（手机向左横过来就是正的）。
-   原生 <dialog> 在顶层渲染，不继承 #root 的 transform，单独旋转；它们在 #root 内，继承上面的变量。 */
+   物理上边成了布局左边：布局上←物理右，布局右←物理下，布局下←物理左，布局左←物理上。
+   原生 <dialog> 在顶层渲染，不继承 #root 的 transform，单独旋转；它们继承了布局方向的 --safe-*。 */
 @media (orientation: portrait) and (pointer: coarse) {
   #root {
     position: fixed; top: 0; left: 0; width: 100dvh; height: 100vw; overflow: hidden;
     transform-origin: top left; transform: translateX(100vw) rotate(90deg);
+    --safe-top: var(--screen-right); --safe-right: var(--screen-bottom);
+    --safe-bottom: var(--screen-left); --safe-left: var(--screen-top);
   }
   /* 不能靠 margin: auto 居中：弹窗比竖着的视口宽时会贴左。改为中心对准视口中心再旋转。 */
   dialog { inset: 50% auto auto 50%; margin: 0; translate: -50% -50%; rotate: 90deg }
 }
 main {
   height: 100%;
-  min-height: 320px;
+  min-height: min(320px, 100%);
   display: grid;
   grid-template-rows: auto 1fr auto auto;
   /* 手牌牌面宽度：2D 的 footer 与提示区按钮都从这里取，3D 在 immersive.css 中覆盖。 */
   --hand: min(6.35 * var(--vw), 9.5 * var(--vh), 86px);
   background: linear-gradient(115deg, var(--bg), var(--page), var(--bg));
   user-select: none;
+}
+main:not(.immersive) {
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
 }
 header, nav, footer, .rack, .group { display: flex; align-items: center; justify-content: center; gap: 6px }
 header { padding: var(--vh) calc(3 * var(--vw)); gap: 16px; color: #ddd8cc }
@@ -209,7 +225,7 @@ footer button { background: none; padding: 0; border: none; transition: transfor
 footer .face { box-shadow: 0 calc(.55 * var(--vh)) var(--side), 0 var(--vh) var(--back-2), 0 calc(1.4 * var(--vh)) var(--vh) #0009 }
 footer [aria-pressed=true] { transform: translateY(calc(-1.8 * var(--vh))); outline: 3px solid #f2c771 }
 .draw { margin-left: var(--vw) }
-.overlay { position: fixed; inset: 0; z-index: 3; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 73%, transparent); overflow: auto }
+.overlay { position: fixed; inset: 0; z-index: 3; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 73%, transparent); overflow: auto; padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left) }
 article { background: var(--panel); border: 1px solid var(--trim); border-radius: 20px; padding: calc(2 * var(--vh)) calc(3 * var(--vw)); text-align: center }
 article b { color: var(--accent); margin-left: 2em }
 article button { margin: 4px }
@@ -221,7 +237,7 @@ article .reveal {
 article .reveal > span:first-child { color: var(--accent) }
 article .reveal .group { margin: 0 }
 article .reveal .face.pick { margin-left: .3em }
-.history { background: var(--panel); color: #fff4d6; width: min(720px, 96 * var(--vw)); max-width: none; max-height: calc(94 * var(--vh)); border: 1px solid var(--trim); border-radius: 16px; text-align: center }
+.history { background: var(--panel); color: #fff4d6; width: min(720px, calc(96 * var(--vw) - 2 * max(var(--safe-left), var(--safe-right)))); max-width: none; max-height: calc(94 * var(--vh) - 2 * max(var(--safe-top), var(--safe-bottom))); border: 1px solid var(--trim); border-radius: 16px; text-align: center }
 .history::backdrop, .look::backdrop { background: color-mix(in srgb, var(--bg) 80%, transparent) }
 .history .game-row { display: block; width: 100%; margin: 6px 0 }
 .history .advice { color: var(--accent) }
@@ -230,7 +246,7 @@ article .reveal .face.pick { margin-left: .3em }
 /* 外观弹窗：原生单选按钮叠在色块上，选中项打勾并加金框，不只靠颜色区分。 */
 .look {
   background: var(--panel); color: #fff4d6; border: 1px solid var(--trim); border-radius: 16px;
-  width: min(460px, 94 * var(--vw)); max-width: none; max-height: calc(94 * var(--vh)); padding: .8em 1.2em; text-align: center;
+  width: min(460px, calc(94 * var(--vw) - 2 * max(var(--safe-left), var(--safe-right)))); max-width: none; max-height: calc(94 * var(--vh) - 2 * max(var(--safe-top), var(--safe-bottom))); padding: .8em 1.2em; text-align: center;
 }
 .look h2 { margin: .1em 0 .4em; font-family: "LXGW WenKai Queyou", serif }
 .look fieldset {
@@ -270,10 +286,14 @@ article .reveal .face.pick { margin-left: .3em }
 .place { display: flex; align-items: center; gap: .6em; margin: .6em 0; flex-wrap: wrap }
 .place span { margin-right: auto }
 .lobby button:disabled { opacity: .55 }
-.notice { position: fixed; top: 1em; left: 50%; transform: translateX(-50%); color: #ffcc95; z-index: 4 }
+.notice { position: fixed; top: calc(1em + var(--safe-top)); left: calc(50% + (var(--safe-left) - var(--safe-right)) / 2); transform: translateX(-50%); color: #ffcc95; z-index: 4; max-width: calc(100 * var(--vw) - var(--safe-left) - var(--safe-right) - 2em) }
 .profiles > span, article [role=alert] { color: var(--accent) }
 .profile select { padding: .5em; font: inherit; color: #fff4d6; background: var(--panel-2); border: 1px solid var(--trim); border-radius: 6px }
-.overlay article { max-width: calc(95 * var(--vw)); max-height: calc(96 * var(--vh)); overflow-y: auto }
+.overlay article {
+  max-width: min(calc(95 * var(--vw)), calc(100 * var(--vw) - var(--safe-left) - var(--safe-right)));
+  max-height: min(calc(96 * var(--vh)), calc(100 * var(--vh) - var(--safe-top) - var(--safe-bottom)));
+  overflow-y: auto;
+}
 @container app (max-height: 420px) {
   article h2, article p { margin: .5em 0 }
 }

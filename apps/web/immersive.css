@@ -15,7 +15,7 @@ header button svg {
   margin: 0; background: none; border: 0; box-shadow: none; pointer-events: none;
 }
 .immersive header {
-  position: absolute; top: 1.6%; left: 1.5%; right: 1.5%; padding: 0;
+  position: absolute; top: calc(1.6% + var(--safe-top)); left: calc(1.5% + var(--safe-left)); right: calc(1.5% + var(--safe-right)); padding: 0;
   gap: calc(1.3 * var(--vmin)); z-index: 1; font-size: clamp(12px, 1.85 * var(--vmin), 19px);
   color: #d9f6f4; text-shadow: 0 2px 4px #00131d;
 }
@@ -31,10 +31,10 @@ header button svg {
   font-size: clamp(11px, 2 * var(--vmin), 20px);
 }
 .immersive .s1, .immersive .s3 { top: 42%; transform: translateY(-50%) }
-.immersive .s1 { right: 1.6% }
-.immersive .s3 { left: 1.6% }
-.immersive .s0 { left: 2%; bottom: 21% }
-.immersive .s2 { left: 70%; top: 2% }
+.immersive .s1 { right: calc(1.6% + var(--safe-right)) }
+.immersive .s3 { left: calc(1.6% + var(--safe-left)) }
+.immersive .s0 { left: calc(2% + var(--safe-left)); bottom: calc(21% + var(--safe-bottom)) }
+.immersive .s2 { left: 70%; top: calc(2% + var(--safe-top)) }
 .immersive .badge {
   display: grid; grid-template-columns: auto auto; align-items: center;
   column-gap: .56em; padding: .42em .7em .42em .45em; border-radius: .8em;
@@ -55,8 +55,10 @@ header button svg {
 .immersive .badge em { font: bold 1.15em Georgia, serif; color: var(--gold); text-align: center }
 .immersive .badge.active { border-color: var(--metal-1); box-shadow: 0 0 0 1px #dc913a, 0 0 1em #ffbb39a6 }
 .immersive .s0 .call-pop { left: 0; translate: .1em -.15em; transform-origin: left center }
+/* 3D 画布保持全屏铺满（不给 .scene 加内边距），HUD 逐条加安全区偏移。 */
 .immersive footer {
-  position: absolute; bottom: 1.7%; width: 100%; gap: 0; padding: 0;
+  position: absolute; bottom: calc(1.7% + var(--safe-bottom)); width: 100%; gap: 0;
+  padding: 0 var(--safe-right) 0 var(--safe-left);
 }
 .immersive footer .face { opacity: 0 }
 .immersive .fixed { display: flex; align-self: flex-end; margin-right: calc(.6 * var(--vw)) }
@@ -68,7 +70,8 @@ header button svg {
   transform: translateY(calc(-1.6 * var(--vmin))); box-shadow: 0 0 calc(1.6 * var(--vmin)) #ffcb42; outline: calc(.32 * var(--vmin)) solid #ffc961;
 }
 .immersive nav {
-  position: absolute; bottom: 19.7%; width: 100%; padding: 0 13%;
+  position: absolute; bottom: calc(19.7% + var(--safe-bottom)); width: 100%;
+  padding: 0 calc(13% + var(--safe-right)) 0 calc(13% + var(--safe-left));
   font-size: clamp(12px, 2.1 * var(--vmin), 20px); gap: .6em;
 }
 .immersive nav > span {
@@ -85,37 +88,37 @@ header button svg {
 @container app (max-height: 520px) {
   .immersive .badge { column-gap: .32em; padding: .3em }
   .immersive .badge b { font-size: 1em }
-  .immersive .s0 { bottom: 20% }
+  .immersive .s0 { bottom: calc(20% + var(--safe-bottom)) }
   .immersive header { font-size: 11px }
-  .immersive nav { bottom: 19% }
+  .immersive nav { bottom: calc(19% + var(--safe-bottom)) }
 }
 @container app (max-aspect-ratio: 3/2) {
-  .immersive .s1, .immersive .s3 { top: 12% }
-  .immersive .s2 { left: 50%; transform: translateX(-50%) }
-  .immersive .s0 { bottom: 17% }
-  .immersive nav { bottom: 16% }
+  .immersive .s1, .immersive .s3 { top: calc(12% + var(--safe-top)) }
+  .immersive .s2 { left: calc(50% + (var(--safe-left) - var(--safe-right)) / 2); transform: translateX(-50%) }
+  .immersive .s0 { bottom: calc(17% + var(--safe-bottom)) }
+  .immersive nav { bottom: calc(16% + var(--safe-bottom)) }
 }
 @container app (orientation: landscape) and (max-aspect-ratio: 3/2) {
-  .immersive .s2 { top: 1% }
+  .immersive .s2 { top: calc(1% + var(--safe-top)) }
   .immersive .s2 .badge { display: flex; padding: .15em .5em; font-size: clamp(10px, 1.8 * var(--vh), 16px) }
   .immersive .s2 .badge b { font-size: .9em }
 }
 /* 竖屏布局只留给拉窄的桌面窗口：触屏竖拿会旋转成横屏。 */
 @container app (orientation: portrait) {
-  .immersive header { left: 4%; right: 4%; top: 2% }
+  .immersive header { left: calc(4% + var(--safe-left)); right: calc(4% + var(--safe-right)); top: calc(2% + var(--safe-top)) }
   /* 竖屏时对手都在顶部，弹字放在名牌下方；贴边的座位按贴边一侧对齐，避免放大时被裁。 */
   .immersive .s3 .call-pop { left: 0; right: auto; top: 100%; translate: .1em .15em; transform-origin: left center }
   .immersive .s1 .call-pop { right: 0; left: auto; top: 100%; translate: -.1em .15em; transform-origin: right center }
-  .immersive .s1, .immersive .s2, .immersive .s3 { top: 13%; transform: translateY(-50%) }
+  .immersive .s1, .immersive .s2, .immersive .s3 { top: calc(13% + var(--safe-top)); transform: translateY(-50%) }
   .immersive .s2 { transform: translate(-50%, -50%) }
-  .immersive .s0 { bottom: 21% }
+  .immersive .s0 { bottom: calc(21% + var(--safe-bottom)) }
   .immersive .badge { font-size: clamp(11px, 3 * var(--vw), 17px); column-gap: .32em; padding: .35em }
-  .immersive nav { bottom: 15%; font-size: clamp(13px, 3.5 * var(--vw), 18px) }
+  .immersive nav { bottom: calc(15% + var(--safe-bottom)); font-size: clamp(13px, 3.5 * var(--vw), 18px) }
 }
 @container app (max-aspect-ratio: 2/3) {
   .immersive { --hand: calc(12.4 * var(--vw)) }
-  .immersive footer { flex-wrap: wrap; row-gap: calc(1.5 * var(--vw)); padding: 0 4% }
+  .immersive footer { flex-wrap: wrap; row-gap: calc(1.5 * var(--vw)); padding: 0 calc(4% + var(--safe-right)) 0 calc(4% + var(--safe-left)) }
   .immersive .fixed .face { width: calc(var(--w) * .61) }
-  .immersive nav { flex-wrap: nowrap; overflow-x: auto; bottom: 23% }
-  .immersive .s0 { bottom: 33% }
+  .immersive nav { flex-wrap: nowrap; overflow-x: auto; bottom: calc(23% + var(--safe-bottom)) }
+  .immersive .s0 { bottom: calc(33% + var(--safe-bottom)) }
 }

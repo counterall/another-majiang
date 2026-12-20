@@ -3,6 +3,8 @@ import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
 const sizes = [192, 512];
+// 180px 只给 iOS 的 apple-touch-icon（index.html），manifest 仍列 192/512。
+const pngSizes = [...sizes, 180];
 // GitHub Pages 项目站点位于 /仓库名/ 子路径；本机预览与局域网服务仍在根路径。
 const base = process.env.BASE_PATH ?? "/";
 const escaped = base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -19,7 +21,7 @@ export default defineConfig({
     name: "tile-icons",
     apply: "build",
     generateBundle() {
-      for (const size of sizes) {
+      for (const size of pngSizes) {
         const png = new Resvg(icon, { fitTo: { mode: "width", value: size } }).render().asPng();
         this.emitFile({ type: "asset", fileName: `tile-${size}.png`, source: png });
       }
@@ -28,7 +30,8 @@ export default defineConfig({
     injectRegister: false,
     manifest: {
       name: "雀友 · 经典麻将", short_name: "雀友", lang: "zh-CN", start_url: base, scope: base,
-      display: "standalone", orientation: "landscape", theme_color: "#133a32", background_color: "#081f1c",
+      display: "standalone", display_override: ["fullscreen", "standalone"],
+      orientation: "landscape", theme_color: "#133a32", background_color: "#081f1c",
       icons: sizes.map(s => ({ src: `${base}tile-${s}.png`, sizes: `${s}x${s}`, type: "image/png" })),
     },
     workbox: {

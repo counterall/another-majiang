@@ -67,13 +67,25 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
   `import.meta.env.BASE_URL`，不要写死 `/`。
 - **PWA。** Service worker 在 `vite.config.ts` 中生成，在 `main.tsx` 中手动注册，且只在 HTTPS 或本机地址的
   正式构建中注册。Workbox 只预缓存 `html,js,css,png,mp3,woff2,webmanifest`，导航回退只覆盖根路径。
-  新的资源类型或路由需要改配置才能离线使用。清单设了 `orientation: "landscape"`。
+  新的资源类型或路由需要改配置才能离线使用。清单设了 `orientation: "landscape"` 和
+  `display_override: ["fullscreen", "standalone"]`（`display` 仍为 `standalone` 兜底；Android 安装后全屏隐藏状态栏，
+  iOS 不支持 fullscreen，退回 standalone）。`index.html` 用 `viewport-fit=cover`、iOS 透明状态栏
+  （`apple-mobile-web-app-status-bar-style=black-translucent`）、`color-scheme=dark` 和 `apple-touch-icon`
+  （指向 `tile-icons` 生成的 `tile-180.png`；部署在子路径，用 `%BASE_URL%`）；body 内联深色背景 `#081f1c` 防启动白屏。
+  已添加到主屏幕的图标要删掉重新添加才能读到新的清单/状态栏设置。
 - **触屏竖拿旋转成横屏。** `(orientation: portrait) and (pointer: coarse)` 时 `#root` 顺时针转 90°
   （`table.css`），原生 `<dialog>` 在顶层渲染，单独旋转。所以布局里**不要直接写 vw/vh/dvh/vmin**，
   用 `#root > *` 上的 `--vw`/`--vh`/`--vmin`（`calc(n * var(--vw))`）；按尺寸切换的规则用 `@container app`
   （不要用 `@media` 的宽高/方向，`body` 级规则写在 `#root > *` 上）。竖屏规则只留给拉窄的桌面窗口。
   在 JS 里取布局尺寸用 `clientWidth`/`offsetWidth`；`getBoundingClientRect` 是旋转后的屏幕外框，
   需要用 `#root` 变换的逆矩阵换回布局坐标（见 `scene.ts` 手牌叠加）。
+- **安全区。** `table.css` 的 `:root` 定义物理方向的原始变量
+  `--screen-top/right/bottom/left: env(safe-area-inset-*, 0px)`，`#root` 映射为布局方向的
+  `--safe-top/right/bottom/left`；旋转媒体查询里对调（物理上边 = 布局左边）：布局上←物理右、布局右←物理下、
+  布局下←物理左、布局左←物理上。布局与 HUD 只用 `--safe-*`：2D 给 `main:not(.immersive)`、`.overlay` 加安全区内边距，
+  原生弹窗的最大宽高各减去 `2 * max(--safe-left, --safe-right)` / `2 * max(--safe-top, --safe-bottom)`；3D 的 `.scene` 画布保持全屏铺满，header、四个名牌、nav、footer 各自加偏移
+  （宽度 100% 的横条用对称 padding，不要用 left/right）。原生 `<dialog>` 旋转后局部方向与布局一致，同样继承 `--safe-*`。
+  E2E 通过覆盖 `:root` 的 `--screen-*` 模拟 `env()`（桌面浏览器里全为 0）。
 
 ## 联动数据（容易悄悄出错）
 

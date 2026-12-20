@@ -243,6 +243,137 @@ const installPops = () => {
 };
 const lookOf = page => page.locator("html").evaluate(html => [html.dataset.theme, html.dataset.tiles,
   getComputedStyle(html).getPropertyValue("--felt-1").trim(), document.querySelector("meta[name=theme-color]").content]);
+// 安全区模拟：覆盖 :root 上原始的 --screen-*（桌面浏览器的 env(safe-area-inset-*) 全为 0）。
+// 物理方向 → 布局方向：[宽, 高, 触屏, 物理安全区, 期望的布局 --safe-*]。
+// 390×844 触屏竖拿旋转后物理上边 = 布局左边：上 59/下 34 → 布局左 59/右 34；
+// 844×390 横屏不旋转：物理左 47/下 21 → 布局左 47/下 21。
+const safeCases = [
+  [390, 844, true, { top: 59, right: 0, bottom: 34, left: 0 }, { top: 0, right: 34, bottom: 0, left: 59 }],
+  [844, 390, true, { top: 0, right: 0, bottom: 21, left: 47 }, { top: 0, right: 0, bottom: 21, left: 47 }],
+];
+// 拉窄的桌面窗口（鼠标，不旋转）走竖屏布局，安全区在布局上/下，补上手机用例里为 0 的 --safe-top/--safe-bottom。
+const safeCases2d = [
+  ...safeCases,
+  [390, 844, false, { top: 59, right: 0, bottom: 34, left: 0 }, { top: 59, right: 0, bottom: 34, left: 0 }],
+];
+// 3D 用例需要 WebGL；无 WebGL 的无头环境（如沙箱 Firefox）把这行改成 `const safeCases3d = [];` 跳过。
+const safeCases3d = safeCases;
+const setScreen = (page, screen) => page.evaluate(screen => {
+  for (const side of ["top", "right", "bottom", "left"]) {
+    document.documentElement.style.setProperty(`--screen-${side}`, `${screen[side]}px`);
+  }
+  // 真实设备旋转/切换全屏时浏览器会派发 resize；模拟安全区变化时一并派发，让 3D 能重绘手牌。
+  window.dispatchEvent(new Event("resize"));
+}, screen);
+// 收集布局坐标下的界面元素（用 #root 的逆矩阵换算），对照 #root 上算出的 --safe-*。
+const safeReport = page => page.evaluate(() => {
+  const root = document.getElementById("root");
+  const style = getComputedStyle(root);
+  const safe = {};
+  for (const side of ["top", "right", "bottom", "left"]) safe[side] = parseFloat(style.getPropertyValue(`--safe-${side}`));
+  const transform = style.transform;
+  const inverse = transform === "none" ? null : new DOMMatrix(transform).inverse();
+  const rect = el => {
+    const r = el.getBoundingClientRect();
+    const xs = [], ys = [];
+    for (const [x, y] of [[r.left, r.top], [r.right, r.top], [r.right, r.bottom], [r.left, r.bottom]]) {
+      const p = inverse ? new DOMPoint(x, y).matrixTransform(inverse) : { x, y };
+      xs.push(p.x); ys.push(p.y);
+    }
+    return { l: Math.min(...xs), t: Math.min(...ys), r: Math.max(...xs), b: Math.max(...ys) };
+  };
+  const items = [];
+  for (const sel of ["header", "header button", ".badge", "footer button", "nav button",
+    "nav > span:not([aria-live])", ".center", ".overlay article", ".notice"]) {
+    for (const el of document.querySelectorAll(sel)) {
+      if (el.checkVisibility() && el.offsetWidth > 0 && el.offsetHeight > 0) items.push({ sel, ...rect(el) });
+    }
+  }
+  return { safe, width: root.offsetWidth, height: root.offsetHeight, items,
+    fits: document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight };
+});
+function assertSafe(report, expected, label) {
+  for (const side of ["top", "right", "bottom", "left"]) {
+    assert.ok(Math.abs(report.safe[side] - expected[side]) <= .01,
+      `${label}--safe-${side} 应为 ${expected[side]}，实际 ${report.safe[side]}`);
+  }
+  assert.ok(report.items.length > 0, `${label}应检查到界面元素`);
+  const box = { l: report.safe.left, t: report.safe.top, r: report.width - report.safe.right, b: report.height - report.safe.bottom };
+  const center = (box.l + box.r) / 2;
+  for (const item of report.items) {
+    assert.ok(item.l >= box.l - .5 && item.r <= box.r + .5,
+      `${label}${item.sel} 应横向落在安全区内：元素 ${JSON.stringify(item)}，安全区 ${JSON.stringify(box)}`);
+    assert.ok(item.t >= box.t - .5 && item.b <= box.b + .5,
+      `${label}${item.sel} 应纵向落在安全区内：元素 ${JSON.stringify(item)}，安全区 ${JSON.stringify(box)}`);
+    if (item.sel === ".notice") {
+      assert.ok(Math.abs((item.l + item.r) / 2 - center) <= 1,
+        `${label}提示应居中于安全区内容范围：元素 ${JSON.stringify(item)}，安全区 ${JSON.stringify(box)}`);
+    }
+  }
+  assert.ok(report.fits, `${label}不应产生滚动溢出`);
+}
+// 临时把 .overlay 里的内容隐藏，放入一个撑到 2000px 的 article：校验 .overlay 的安全区内边距
+// 和 article 的最大宽高上限（不是 95% 视口越出安全区）；测完移除并恢复。
+async function assertOverlayProbe(page, expected, label) {
+  const box = await page.evaluate(() => {
+    const overlay = document.querySelector(".overlay");
+    const children = [...overlay.children];
+    const previous = children.map(child => child.style.display);
+    children.forEach(child => { child.style.display = "none"; });
+    const probe = document.createElement("article");
+    probe.style.width = probe.style.height = "2000px";
+    overlay.append(probe);
+    const root = document.getElementById("root");
+    const style = getComputedStyle(root);
+    const inverse = style.transform === "none" ? null : new DOMMatrix(style.transform).inverse();
+    const r = probe.getBoundingClientRect();
+    const xs = [], ys = [];
+    for (const [x, y] of [[r.left, r.top], [r.right, r.top], [r.right, r.bottom], [r.left, r.bottom]]) {
+      const p = inverse ? new DOMPoint(x, y).matrixTransform(inverse) : { x, y };
+      xs.push(p.x); ys.push(p.y);
+    }
+    probe.remove();
+    children.forEach((child, i) => { child.style.display = previous[i]; });
+    return { l: Math.min(...xs), t: Math.min(...ys), r: Math.max(...xs), b: Math.max(...ys),
+      width: root.offsetWidth, height: root.offsetHeight };
+  });
+  const safe = { l: expected.left, t: expected.top, r: box.width - expected.right, b: box.height - expected.bottom };
+  assert.ok(box.l >= safe.l - .5 && box.r <= safe.r + .5,
+    `${label}超大 article 应横向落在安全区内：${JSON.stringify(box)}，安全区 ${JSON.stringify(safe)}`);
+  assert.ok(box.t >= safe.t - .5 && box.b <= safe.b + .5,
+    `${label}超大 article 应纵向落在安全区内：${JSON.stringify(box)}，安全区 ${JSON.stringify(safe)}`);
+}
+// 原生弹窗的最大宽高按安全区扣减（.history / .look）：临时把高度撑到 2000px 读取上限，再还原。
+const clampDialog = dialog => dialog.evaluate(el => {
+  const width = el.offsetWidth;
+  el.style.height = "2000px";
+  const height = el.offsetHeight;
+  el.style.height = "";
+  return { width, height };
+});
+function assertDialogClamp(size, layout, shell, widthCap, ratio, label) {
+  const maxWidth = Math.min(widthCap, ratio * shell.width - 2 * Math.max(layout.left, layout.right));
+  const maxHeight = .94 * shell.height - 2 * Math.max(layout.top, layout.bottom);
+  assert.ok(size.width <= maxWidth + 1.5,
+    `${label}宽度应扣掉安全区：实际 ${size.width}，上限 ${maxWidth.toFixed(1)}`);
+  assert.ok(size.height <= maxHeight + 1.5,
+    `${label}最大高度应扣掉安全区：实际 ${size.height}，上限 ${maxHeight.toFixed(1)}`);
+}
+// 临时在 main 里挂一个提示按钮（.notice 固定在顶部居中），校验它的安全区偏移；测完立即移除。
+const addNotice = page => page.evaluate(() => {
+  const notice = document.createElement("button");
+  notice.className = "notice";
+  notice.textContent = "提示 ×";
+  document.querySelector("main").append(notice);
+});
+const removeNotice = page => page.evaluate(() => document.querySelector(".notice")?.remove());
+// 原生弹窗在顶层渲染、单独旋转：用物理屏幕坐标检查它整个落在物理安全区内。
+async function assertDialogSafe(dialog, screen, label) {
+  const r = await dialog.evaluate(el => ({ ...el.getBoundingClientRect().toJSON(), w: innerWidth, h: innerHeight }));
+  assert.ok(r.left >= screen.left - .5 && r.top >= screen.top - .5 &&
+    r.right <= r.w - screen.right + .5 && r.bottom <= r.h - screen.bottom + .5,
+    `${label}应在物理安全区内：弹窗 ${JSON.stringify(r)}，物理安全区 ${JSON.stringify(screen)}`);
+}
 try {
   if (!offline) await server.listen();
   browser = await chromium.launch();
@@ -531,6 +662,220 @@ try {
     assert.ok(await page.evaluate(fits));
     assert.deepEqual(errors, []);
     console.log(`${width}×${height} ${touch ? "触屏" : "鼠标"}二维牌桌：外观与吉祥话通过`);
+    await page.close();
+  }
+  // PWA 元信息；离线构建还会提供 manifest.webmanifest 与 180px 的 apple-touch-icon。
+  {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(6000);
+    const errors = [];
+    page.on("pageerror", e => errors.push(e.message));
+    await page.goto(server.resolvedUrls.local[0]);
+    await page.locator("footer button").first().waitFor();
+    const meta = await page.evaluate(async () => ({
+      viewport: document.querySelector('meta[name="viewport"]')?.content ?? "",
+      capable: document.querySelector('meta[name="apple-mobile-web-app-capable"]')?.content ?? "",
+      bar: document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.content ?? "",
+      title: document.querySelector('meta[name="apple-mobile-web-app-title"]')?.content ?? "",
+      scheme: document.querySelector('meta[name="color-scheme"]')?.content ?? "",
+      icon: document.querySelector('link[rel="apple-touch-icon"]')?.href ?? "",
+      body: document.body.style.background,
+      bodyColor: getComputedStyle(document.body).backgroundColor,
+      source: await (await fetch(location.href)).text(),
+    }));
+    assert.match(meta.viewport, /viewport-fit=cover/, "viewport 应含 viewport-fit=cover");
+    assert.equal(meta.capable, "yes", "apple-mobile-web-app-capable");
+    assert.equal(meta.bar, "black-translucent", "apple-mobile-web-app-status-bar-style");
+    assert.equal(meta.title, "雀友", "apple-mobile-web-app-title");
+    assert.equal(meta.scheme, "dark", "color-scheme");
+    assert.ok(meta.icon.endsWith("tile-180.png"), `apple-touch-icon 应指向 tile-180.png：${meta.icon}`);
+    assert.ok(/<body[^>]*background:#081f1c/.test(meta.source), "index.html 的 body 应有内联深色背景 #081f1c 防启动白屏");
+    assert.equal(meta.body, "var(--bg)", "加载后 body 背景应跟随主题");
+    assert.equal(meta.bodyColor, "rgb(8, 31, 28)", "默认主题下 body 背景为翡翠绿底色");
+    if (offline) {
+      const manifest = await page.evaluate(async () => {
+        const link = document.querySelector('link[rel="manifest"]');
+        if (!link) return null;
+        const res = await fetch(link.href);
+        return { ok: res.ok, ...(res.ok ? await res.json() : {}) };
+      });
+      assert.ok(manifest?.ok, "离线构建应提供 manifest.webmanifest");
+      assert.equal(manifest.display, "standalone", "manifest display 仍为 standalone");
+      assert.equal(manifest.orientation, "landscape", "manifest orientation 应为 landscape");
+      assert.ok(Array.isArray(manifest.display_override) && manifest.display_override[0] === "fullscreen" &&
+        manifest.display_override.includes("standalone"),
+        `manifest display_override 应含 fullscreen 并以 standalone 兜底：${JSON.stringify(manifest.display_override)}`);
+      const icon = await page.evaluate(async href => {
+        const res = await fetch(href);
+        if (!res.ok) return { ok: false, status: res.status };
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const image = new Image();
+        image.src = url;
+        await image.decode();
+        URL.revokeObjectURL(url);
+        return { ok: true, type: blob.type, width: image.naturalWidth, height: image.naturalHeight };
+      }, meta.icon);
+      assert.deepEqual(icon, { ok: true, type: "image/png", width: 180, height: 180 }, "apple-touch-icon 应为 180px PNG");
+    }
+    assert.deepEqual(errors, []);
+    console.log(`PWA 元信息${offline ? "与离线清单" : ""}通过`);
+    await page.close();
+  }
+  // 安全区模拟：2D 与 3D 的按钮、名牌、弹窗都在安全区内，无滚动溢出。
+  for (const [width, height, touch, screen, layout] of safeCases2d) {
+    const kind = touch ? "触屏" : "鼠标";
+    const page = await browser.newPage({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
+    page.setDefaultTimeout(6000);
+    const errors = [];
+    page.on("pageerror", e => errors.push(e.message));
+    await page.addInitScript(() => {
+      const get = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+        return type.startsWith("webgl") ? null : get.call(this, type, ...rest);
+      };
+      let seed = 42;
+      Math.random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+    });
+    await page.clock.install();
+    await page.goto(server.resolvedUrls.local[0]);
+    const hand = page.locator("footer button");
+    await hand.first().waitFor();
+    await setScreen(page, screen);
+    assert.ok(await page.evaluate(fits), "2D 安全区下不应产生滚动溢出");
+    assertSafe(await safeReport(page), layout, `${width}×${height} ${kind} 2D 初始 `);
+    await addNotice(page);
+    assertSafe(await safeReport(page), layout, `${width}×${height} ${kind} 2D 提示 `);
+    await removeNotice(page);
+    // 选中一张牌：提示区出现「打出」按钮，同样在安全区内。
+    await hand.nth(1).click();
+    await page.locator("nav button").first().waitFor();
+    assertSafe(await safeReport(page), layout, `${width}×${height} ${kind} 2D 选中 `);
+    const rotated = touch && height > width;
+    const shell = rotated ? { width: height, height: width } : { width, height };
+    // 外观弹窗：单独旋转的原生 dialog，仍相对完整视口居中并落在物理安全区内；最大高度扣掉安全区。
+    await page.getByRole("button", { name: "外观设置" }).click();
+    const look = page.getByRole("dialog", { name: "外观设置" });
+    await look.waitFor();
+    assert.deepEqual(await look.evaluate(placed), [rotated ? "90deg" : "none", true, true]);
+    await assertDialogSafe(look, screen, `${width}×${height} ${kind} 2D 外观弹窗`);
+    assertDialogClamp(await clampDialog(look), layout, shell, 460, .94, `${width}×${height} ${kind} 2D 外观弹窗`);
+    await page.keyboard.press("Escape");
+    await look.waitFor({ state: "detached" });
+    // 暂停菜单（.overlay article）在安全区内；其中的战绩弹窗也在物理安全区内。
+    await page.getByRole("button", { name: /对手设置/ }).click();
+    const menu = page.locator(".overlay article");
+    await menu.waitFor();
+    assertSafe(await safeReport(page), layout, `${width}×${height} ${kind} 2D 暂停菜单 `);
+    await assertOverlayProbe(page, layout, `${width}×${height} ${kind} 2D 暂停菜单 `);
+    await menu.getByText("战绩与复盘").click();
+    const history = page.getByRole("dialog", { name: "战绩与复盘" });
+    await history.waitFor();
+    assert.deepEqual(await history.evaluate(placed), [rotated ? "90deg" : "none", true, true]);
+    await assertDialogSafe(history, screen, `${width}×${height} ${kind} 2D 战绩弹窗`);
+    assertDialogClamp(await clampDialog(history), layout, shell, 720, .96, `${width}×${height} ${kind} 2D 战绩弹窗`);
+    await history.getByRole("button", { name: "关闭" }).click();
+    await history.waitFor({ state: "detached" });
+    await page.getByText("继续游戏").click();
+    await page.getByText("继续游戏").waitFor({ state: "detached" });
+    assert.deepEqual(errors, []);
+    console.log(`${width}×${height} ${kind} 2D 安全区通过`);
+    await page.close();
+  }
+  // 3D 安全区：HUD 各元素都在安全区内，画布仍全屏，手牌对齐的亮度检查通过。
+  for (const [width, height, touch, screen, layout] of safeCases3d) {
+    const kind = touch ? "触屏" : "鼠标";
+    const page = await browser.newPage({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
+    page.setDefaultTimeout(6000);
+    const errors = [];
+    page.on("pageerror", e => errors.push(e.message));
+    await page.addInitScript(() => {
+      let seed = 42;
+      Math.random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+      // 记录画布重绘请求（scene.ts 的 paint 用 requestAnimationFrame）。
+      window.framesRequested = 0;
+      const raf = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = callback => { window.framesRequested++; return raf(callback); };
+    });
+    await page.clock.install();
+    await page.goto(server.resolvedUrls.local[0]);
+    const hand = page.locator("footer button");
+    await hand.first().waitFor();
+    await page.locator(".immersive canvas").waitFor();
+    // 先等字体与贴图加载触发的重绘跑完，再清零计数，确保后面数到的是 resize 触发的重绘。
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await page.clock.runFor(100);
+    await page.evaluate(() => { window.framesRequested = 0; });
+    await setScreen(page, screen);
+    await page.clock.runFor(100);
+    // 安全区变化（旋转/切换全屏）时布局尺寸可能不变，画布的 ResizeObserver 不会触发；
+    // 必须由 resize 事件触发重绘，不能等到点击手牌后的状态更新。
+    assert.ok(await page.evaluate(() => window.framesRequested) > 0,
+      "安全区变化后 3D 画布应自行重绘");
+    const press = locator => touch ? locator.tap() : locator.click();
+    assert.ok(await page.evaluate(fits), "3D 安全区下不应产生滚动溢出");
+    assertSafe(await safeReport(page), layout, `${width}×${height} ${kind} 3D 初始 `);
+    // 画布保持全屏铺满（布局尺寸等于 #root，屏幕外框等于视口），不给 .scene 加内边距。
+    const scene = await page.locator(".immersive canvas").evaluate(el => {
+      const root = document.getElementById("root");
+      const r = el.getBoundingClientRect();
+      return { layout: [el.offsetWidth, el.offsetHeight], root: [root.offsetWidth, root.offsetHeight],
+        screen: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] };
+    });
+    assert.deepEqual(scene.layout, scene.root, "3D 画布布局尺寸应等于 #root（全屏铺满）");
+    assert.deepEqual(scene.screen, [0, 0, width, height], "3D 画布屏幕外框应等于视口");
+    await addNotice(page);
+    assertSafe(await safeReport(page), layout, `${width}×${height} ${kind} 3D 提示 `);
+    await removeNotice(page);
+    // 未点选任何牌时画布上的手牌就应与安全区内的按钮对齐（不靠点击触发的重绘）。
+    const restBox = await hand.last().boundingBox();
+    const restLight = await brightness(page, restBox);
+    const restAway = restBox.width > restBox.height
+      ? { ...restBox, x: restBox.x + 2 * restBox.width } : { ...restBox, y: restBox.y - 2 * restBox.height };
+    const restScenery = await brightness(page, restAway);
+    console.log(`${width}×${height} 3D 安全区未选中牌亮度 ${restLight.toFixed(0)}，对照 ${restScenery.toFixed(0)}`);
+    assert.ok(restLight > 115 && restLight - restScenery > 30,
+      `3D 安全区下画布上的牌应与按钮对齐（亮度 ${restLight.toFixed(0)}，对照 ${restScenery.toFixed(0)}）`);
+    // 选中最后一张手牌：画布上的牌按 footer 按钮的布局矩形对齐。
+    await press(hand.last());
+    await page.clock.runFor(100);
+    assert.equal(await hand.last().getAttribute("aria-pressed"), "true");
+    assertSafe(await safeReport(page), layout, `${width}×${height} ${kind} 3D 选中 `);
+    const box = await hand.last().boundingBox();
+    const light = await brightness(page, box);
+    const away = box.width > box.height
+      ? { ...box, x: box.x + 2 * box.width } : { ...box, y: box.y - 2 * box.height };
+    const scenery = await brightness(page, away);
+    console.log(`${width}×${height} 3D 安全区选中牌亮度 ${light.toFixed(0)}，对照 ${scenery.toFixed(0)}`);
+    assert.ok(light > 115 && light - scenery > 30,
+      `3D 安全区下画布上的牌应与按钮对齐（亮度 ${light.toFixed(0)}，对照 ${scenery.toFixed(0)}）`);
+    const rotated = touch && height > width;
+    const shell = rotated ? { width: height, height: width } : { width, height };
+    await press(page.getByRole("button", { name: "外观设置" }));
+    const look = page.getByRole("dialog", { name: "外观设置" });
+    await look.waitFor();
+    assert.deepEqual(await look.evaluate(placed), [rotated ? "90deg" : "none", true, true]);
+    await assertDialogSafe(look, screen, `${width}×${height} ${kind} 3D 外观弹窗`);
+    assertDialogClamp(await clampDialog(look), layout, shell, 460, .94, `${width}×${height} ${kind} 3D 外观弹窗`);
+    await page.keyboard.press("Escape");
+    await look.waitFor({ state: "detached" });
+    await press(page.getByRole("button", { name: /对手设置/ }));
+    const menu = page.locator(".overlay article");
+    await menu.waitFor();
+    assertSafe(await safeReport(page), layout, `${width}×${height} ${kind} 3D 暂停菜单 `);
+    await assertOverlayProbe(page, layout, `${width}×${height} ${kind} 3D 暂停菜单 `);
+    await press(menu.getByText("战绩与复盘"));
+    const history = page.getByRole("dialog", { name: "战绩与复盘" });
+    await history.waitFor();
+    assert.deepEqual(await history.evaluate(placed), [rotated ? "90deg" : "none", true, true]);
+    await assertDialogSafe(history, screen, `${width}×${height} ${kind} 3D 战绩弹窗`);
+    assertDialogClamp(await clampDialog(history), layout, shell, 720, .96, `${width}×${height} ${kind} 3D 战绩弹窗`);
+    await press(history.getByRole("button", { name: "关闭" }));
+    await history.waitFor({ state: "detached" });
+    await press(page.getByText("继续游戏"));
+    await page.getByText("继续游戏").waitFor({ state: "detached" });
+    assert.deepEqual(errors, []);
+    console.log(`${width}×${height} ${kind} 3D 安全区通过`);
     await page.close();
   }
 } finally {
