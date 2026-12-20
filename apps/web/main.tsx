@@ -10,6 +10,7 @@ import { claimLost } from "../../packages/engine/calls.ts";
 import { bots as opponents, defaults, shuffleVoices, type Opponents, type Snapshot } from "../../packages/lan/protocol.ts";
 import { useVoice } from "./voice.ts";
 import { popDuration, useCallPop } from "./callPop.ts";
+import { Pops, placePops } from "./Pops.tsx";
 import { statusText } from "./status.ts";
 import { Lan } from "./Lan.tsx";
 import { tiles, type Tile } from "../../packages/engine/tiles.ts";
@@ -220,7 +221,7 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
   const pops = useCallPop(round);
   const dealer = round.dealer;
   const { me, phase, actions } = round;
-  // 实时进入有胡牌者的结束时，先让胡/自摸弹字播完再显示结算；流局、挂载时已结束或减少动态效果时立即显示。
+  // 实时进入有胡牌者的结束时，先让胡牌烟花彩带播完再显示结算；流局、挂载时已结束或减少动态效果（不放烟花）时立即显示。
   const stage = phase.kind !== "结束" ? "play" :
     "winner" in phase || "winners" in phase ? "win" : "draw";
   const [previousStage, setPreviousStage] = useState(stage);
@@ -299,6 +300,21 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
     };
   });
 
+  // 弹字与胡牌动画定位到各家手牌中心：排在 3D 重绘之后（同一次提交与尺寸变化时都先重绘再取投影）。
+  const board = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const main = board.current!;
+    const place = () => placePops(main, immersive ? scene.current?.anchors() : undefined);
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(main);
+    window.addEventListener("resize", place);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", place);
+    };
+  });
+
   // 咔哒声只跟随公开动作：出牌（响应窗口中的牌与进入牌河的牌算同一张）、吃碰杠、一局结束。
   // 不含 phase.kind/seat，否则窗口关闭时多响一次，会暴露有人能抢牌。
   const discarded = (s: Seat) => round.rivers[s].length +
@@ -357,7 +373,7 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
   const chis = buttons.filter(a => a.kind === "吃");
   const tilesOf = (action: Action) => actionTiles(action, round).map((t, j) =>
     <Face key={j} tile={t} hidden className={action.kind === "吃" && phase.kind === "响应" && t === phase.tile ? "pick" : undefined}/>);
-  return <main className={immersive ? "immersive" : ""}>
+  return <main ref={board} className={immersive ? "immersive" : ""}>
     <canvas className="scene" ref={canvas} aria-hidden="true"/>
     <div className="glyphs" hidden>{tiles.map(t => <Face key={t} tile={t}/>)}</div>
     <header inert={paused || phase.kind === "结束"}>
@@ -383,8 +399,6 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
           {/* 名牌只放名字（电脑带难度）和分数，不显示风位；庄家是贴在右上角的小印章。 */}
           <span>{s === me ? "你" : playerName(s)}</span> <em>{score(round.scores[s])}</em>
           {s === dealer && <i className="dealer" title="庄家">庄</i>}
-          {pops.filter(pop => pop.seat === s).map(pop =>
-            <strong key={pop.id} className="call-pop" aria-hidden="true">{pop.text}</strong>)}
         </div>
         <div className="rack">
           {s !== me && Array.from({ length: round.counts[s] }, (_, i) => <i key={i}/>)}
@@ -433,6 +447,7 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
         <Face tile={tile}/>
       </button>)}
     </footer>
+    <Pops pops={pops} me={me}/>
     {styling && <LookDialog close={() => setStyling(false)}/>}
     {(paused || (phase.kind === "结束" && resultReady)) && <div className="overlay">
       <article role="dialog" aria-modal="true" aria-label="对局菜单">

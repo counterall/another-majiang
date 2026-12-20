@@ -208,24 +208,31 @@ async function checkReveal(page) {
     for (const gap of gaps) assert.ok(gap >= expected * .06, `亮牌牌间距 ${gap} 应不小于牌宽的 6%`);
   }
 }
-// 校验记录到的弹字：字号公式、放大到 1.15 倍仍在牌桌内，3D 贴边座位按贴边一侧对齐。
+// 校验记录到的弹字与胡牌动画：字号为原来的 70%，中心对准该家手牌中心（夹紧后），放大到 1.15 倍仍在牌桌内。
 function checkPops(pops, label) {
   for (const pop of pops) {
     assert.ok(["吃", "碰", "杠", "胡", "自摸"].includes(pop.text), `未知弹字：${pop.text}`);
+    assert.equal(pop.kind, pop.text === "胡" || pop.text === "自摸" ? "win" : "text", `${pop.text} 的类型`);
     assert.equal(pop.hidden, "true");
     assert.equal(pop.events, "none");
     assert.ok(pop.fits, `${label}弹字不应产生滚动溢出`);
-    const expected = Math.max(48, Math.min(15 * Math.min(pop.rootWidth, pop.rootHeight) / 100, 132));
-    assert.ok(Math.abs(pop.font - expected) <= .5,
-      `${label}弹字字号 ${pop.font} 应为 clamp(48px, 15 * vmin, 132px) = ${expected}`);
-    assert.ok(pop.inside, `${label}弹字放大到 1.15 倍时应留在牌桌范围内`);
-    if (!pop.immersive) continue;
-    // 3D 贴边座位：s0 在左下，竖屏时 s3 贴左、s1 贴右；transform-origin 决定放大方向。
-    if (pop.seat === "s0") assert.ok(Math.abs(pop.originX) <= 1, `s0 弹字应左对齐：${pop.originX}`);
-    if (pop.rootHeight > pop.rootWidth) {
-      if (pop.seat === "s3") assert.ok(Math.abs(pop.originX) <= 1, `竖屏 s3 弹字应左对齐：${pop.originX}`);
-      if (pop.seat === "s1") assert.ok(pop.originX >= pop.width - 1, `竖屏 s1 弹字应右对齐：${pop.originX}/${pop.width}`);
+    assert.ok(pop.inside, `${label}${pop.text}${pop.kind === "win" ? "动画框" : "放大到 1.15 倍时"}应留在牌桌范围内`);
+    if (pop.kind === "win") {
+      assert.equal(pop.content, "", "胡牌动画不显示文字");
+      assert.ok(pop.particles > 0, "胡牌动画应有粒子");
+    } else {
+      const expected = Math.max(34, Math.min(10.5 * Math.min(pop.rootWidth, pop.rootHeight) / 100, 92));
+      assert.ok(Math.abs(pop.font - expected) <= .5,
+        `${label}弹字字号 ${pop.font} 应为 clamp(34px, 10.5 * vmin, 92px) = ${expected}`);
     }
+    // 3D 对手的手牌在画布里，没有 DOM 外框可比，只校验在牌桌内。
+    if (!pop.target) continue;
+    const [x, y] = pop.target;
+    const margin = pop.kind === "win" ? pop.width / 2 : .7 * pop.font;
+    const clamp = (v, max) => Math.min(Math.max(v, margin), max - margin);
+    const expected = [clamp(x, pop.rootWidth), clamp(y, pop.rootHeight)];
+    assert.ok(Math.abs(pop.center[0] - expected[0]) <= 2 && Math.abs(pop.center[1] - expected[1]) <= 2,
+      `${label} ${pop.seat} ${pop.text} 中心 ${pop.center.map(Math.round)} 应对准手牌中心 ${expected.map(Math.round)}`);
   }
 }
 // 记录吃碰杠胡自摸弹字（由计时器移除，测试中可能来不及读到），并在动画峰值检查位置。
@@ -233,37 +240,50 @@ const installPops = () => {
   window.pops = [];
   window.lost = [];
   // 用 #root 的逆矩阵把屏幕外框换回布局坐标（触屏竖拿时 #root 旋转了 90°）。
-  const inRoot = node => {
+  const layoutCorners = node => {
     const root = document.getElementById("root");
     const r = node.getBoundingClientRect();
     const transform = getComputedStyle(root).transform;
     const inverse = transform === "none" ? null : new DOMMatrix(transform).inverse();
-    const corners = [[r.left, r.top], [r.right, r.top], [r.right, r.bottom], [r.left, r.bottom]];
-    return corners.every(([sx, sy]) => {
-      let x = sx, y = sy;
-      if (inverse) ({ x, y } = new DOMPoint(sx, sy).matrixTransform(inverse));
-      return x >= -0.5 && y >= -0.5 && x <= root.offsetWidth + 0.5 && y <= root.offsetHeight + 0.5;
-    });
+    return [[r.left, r.top], [r.right, r.top], [r.right, r.bottom], [r.left, r.bottom]].map(([x, y]) =>
+      inverse ? new DOMPoint(x, y).matrixTransform(inverse) : { x, y });
+  };
+  const inRoot = node => {
+    const root = document.getElementById("root");
+    return layoutCorners(node).every(({ x, y }) =>
+      x >= -0.5 && y >= -0.5 && x <= root.offsetWidth + 0.5 && y <= root.offsetHeight + 0.5);
+  };
+  // 一组元素在布局坐标中的外框中心（main 与 #root 左上角重合）。
+  const centerOf = nodes => {
+    const points = nodes.flatMap(layoutCorners);
+    if (!points.length) return null;
+    const xs = points.map(p => p.x), ys = points.map(p => p.y);
+    return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
   };
   new MutationObserver(records => {
     for (const r of records) for (const node of r.addedNodes) {
       if (node instanceof Element && node.matches(".call-pop")) {
-        // 按动画最大放大倍数检查弹字不产生滚动溢出，并留在牌桌布局范围内。
+        // 按动画最大放大倍数检查弹字不产生滚动溢出，并留在牌桌布局范围内（胡牌动画框本身不缩放，粒子由 .pops 裁掉）。
         node.style.animation = "none";
-        node.style.scale = "1.15";
+        if (!node.matches(".win")) node.style.scale = "1.15";
         const fits = document.documentElement.scrollWidth <= innerWidth &&
           document.documentElement.scrollHeight <= innerHeight;
         const inside = inRoot(node);
+        node.style.scale = "";
         const font = parseFloat(getComputedStyle(node).fontSize);
-        const originX = parseFloat(getComputedStyle(node).transformOrigin);
+        const center = centerOf([node]);
+        node.style.animation = "";
         const root = document.getElementById("root");
-        node.style.animation = node.style.scale = "";
-        window.pops.push({ text: node.textContent, hidden: node.getAttribute("aria-hidden"),
-          events: getComputedStyle(node).pointerEvents, fits, inside, font, originX,
-          width: node.offsetWidth, height: node.offsetHeight,
-          immersive: !!document.querySelector(".immersive"),
-          rootWidth: root.offsetWidth, rootHeight: root.offsetHeight,
-          seat: node.closest(".seat").className.match(/s\d/)[0] });
+        const seat = node.dataset.seat;
+        const immersive = !!document.querySelector(".immersive");
+        // 手牌中心：自己取 footer 暗手按钮，2D 对手取 .rack；3D 对手在画布里，不比较。
+        const target = seat === "s0" ? centerOf([...document.querySelectorAll("footer > button")]) :
+          immersive ? null : centerOf([document.querySelector(`.${seat} > .rack`)]);
+        window.pops.push({ text: node.dataset.call, kind: node.matches(".win") ? "win" : "text",
+          content: node.textContent, particles: node.children.length, hidden: node.getAttribute("aria-hidden"),
+          events: getComputedStyle(node).pointerEvents, fits, inside, font, center, target,
+          width: node.offsetWidth, height: node.offsetHeight, immersive,
+          rootWidth: root.offsetWidth, rootHeight: root.offsetHeight, seat });
       }
       // 吃碰被抢提示（固定种子不一定出现）：不接收点击，不产生滚动溢出。
       if (node instanceof Element && node.matches(".claim-lost")) {
@@ -545,11 +565,11 @@ try {
       if (i) assert.ok(call.time >= calls[i - 1].time + calls[i - 1].duration);
     }
     const pops = await page.evaluate(() => window.pops);
-    assert.ok(pops.length > 0, "固定种子应出现吃碰杠");
+    assert.ok(pops.some(pop => pop.kind === "text"), "固定种子应出现吃碰杠");
     for (const seat of ["s0", "s1", "s2", "s3"]) {
       const melds = await page.locator(`.${seat} .rack .group`).count();
       // 补杠不新增副露，所以弹字次数不少于副露数。
-      assert.ok(pops.filter(pop => pop.seat === seat).length >= melds, `${seat} 每次吃碰杠都应弹字`);
+      assert.ok(pops.filter(pop => pop.seat === seat && pop.kind === "text").length >= melds, `${seat} 每次吃碰杠都应弹字`);
     }
     checkPops(pops, "3D");
     for (const lost of await page.evaluate(() => window.lost)) {
@@ -698,7 +718,7 @@ try {
     const pops2 = await page.evaluate(() => window.pops);
     assert.ok(pops2.length > 0, "二维牌桌固定种子应出现弹字");
     checkPops(pops2, "二维");
-    assert.ok(pops2.some(pop => pop.text === "胡" || pop.text === "自摸"), "结束时应有胡/自摸弹字");
+    assert.ok(pops2.some(pop => pop.kind === "win"), "结束时应在胡牌者手牌中间放烟花彩带");
     assert.ok(await page.evaluate(fits));
     assert.deepEqual(errors, []);
     console.log(`${width}×${height} ${touch ? "触屏" : "鼠标"}二维牌桌：外观与吉祥话通过`);
