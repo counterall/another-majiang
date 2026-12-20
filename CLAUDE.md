@@ -87,6 +87,13 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
   （宽度 100% 的横条用对称 padding，不要用 left/right）。原生 `<dialog>` 旋转后局部方向与布局一致，同样继承 `--safe-*`。
   E2E 通过覆盖 `:root` 的 `--screen-*` 模拟 `env()`（桌面浏览器里全为 0）。
 
+- **提示区与立体牌。** 提示区（`nav`）里所有「吃」动作合进一个 `<div class="chi" role="group" aria-label="吃">`，
+  放在第一个吃动作的位置：开头一个「吃」字（`aria-hidden`），每种吃法一个只含三张牌的按钮，读屏名为
+  `吃 三万四万五万` 这样的全称。其他动作按钮的文字只有动作名。立体牌样式（按 `--w` 计算的牌身侧面、牌背、
+  黑金的 `--tile-line` 金线和落地阴影）只用于 `nav` 和结算亮牌 `article .reveal`（`table.css` 中
+  `:is(nav, article .reveal) .face`）；共用的 `.face`（牌河、2D 副露、复盘）和 2D 手牌不用它。
+  名牌（`.badge`）不显示风位，庄家是 `.badge` 内绝对定位到右上角的 `.dealer` 印章。
+
 ## 联动数据（容易悄悄出错）
 
 - **`tiles` 顺序（`engine/tiles.ts`）和 `phrases`（`engine/calls.ts`）决定语音片段下标。**

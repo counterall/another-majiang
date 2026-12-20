@@ -353,6 +353,10 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
     select(undefined);
   }
   const status = statusText(phase, me, names, actions.length > 0, canDiscard);
+  const buttons = actions.filter(a => a.kind !== "出牌");
+  const chis = buttons.filter(a => a.kind === "吃");
+  const tilesOf = (action: Action) => actionTiles(action, round).map((t, j) =>
+    <Face key={j} tile={t} hidden className={action.kind === "吃" && phase.kind === "响应" && t === phase.tile ? "pick" : undefined}/>);
   return <main className={immersive ? "immersive" : ""}>
     <canvas className="scene" ref={canvas} aria-hidden="true"/>
     <div className="glyphs" hidden>{tiles.map(t => <Face key={t} tile={t}/>)}</div>
@@ -376,7 +380,9 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
       {lost && <p key={lost.id} className="claim-lost" role="status">{lost.text}</p>}
       {seats.map(s => <div key={s} className={`seat s${(s - me + 4) % 4}`}>
         <div className={turn === s ? "badge active" : "badge"}>
-          <b>{winds[s]}{s === dealer && <i className="dealer" title="庄家">庄</i>}</b> <span>{s === me ? "你" : playerName(s)}</span> <em>{score(round.scores[s])}</em>
+          {/* 名牌只放名字（电脑带难度）和分数，不显示风位；庄家是贴在右上角的小印章。 */}
+          <span>{s === me ? "你" : playerName(s)}</span> <em>{score(round.scores[s])}</em>
+          {s === dealer && <i className="dealer" title="庄家">庄</i>}
           {pops.filter(pop => pop.seat === s).map(pop =>
             <strong key={pop.id} className="call-pop" aria-hidden="true">{pop.text}</strong>)}
         </div>
@@ -399,11 +405,21 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
         <button className="gold" onClick={() => submit({ kind: "出牌", tile: hand[selected] })}>
           打出 {hand[selected]}
         </button>)}
-      {actions.filter(a => a.kind !== "出牌").map((a, i) => {
-        const label = a.kind === "吃" ? `吃 ${sequence(a.tile).join("")}` : "tile" in a ? `${a.kind} ${a.tile}` : a.kind;
+      {buttons.map((a, i) => {
+        if (a.kind === "吃") {
+          // 所有吃法合进一个「吃」框，放在第一个吃动作的位置：开头一个「吃」字，每种吃法一个只画三张牌的按钮。
+          if (a !== chis[0]) return null;
+          return <div key={i} className="chi" role="group" aria-label="吃">
+            <span aria-hidden="true">吃</span>
+            {chis.map((b, j) =>
+              <button key={j} className="gold" aria-label={`吃 ${sequence(b.tile).join("")}`} onClick={() => submit(b)}>
+                {tilesOf(b)}
+              </button>)}
+          </div>;
+        }
+        const label = "tile" in a ? `${a.kind} ${a.tile}` : a.kind;
         return <button key={i} className={a.kind === "过" ? "" : "gold"} aria-label={label} onClick={() => submit(a)}>
-          {a.kind}{actionTiles(a, round).map((t, j) =>
-            <Face key={j} tile={t} hidden className={a.kind === "吃" && phase.kind === "响应" && t === phase.tile ? "pick" : undefined}/>)}
+          {a.kind}{tilesOf(a)}
         </button>;
       })}
     </nav>
