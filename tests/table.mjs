@@ -624,8 +624,8 @@ try {
   }
   assert.ok(navChecked > 0, "固定种子应出现提示区动作按钮");
   // WebGL 不可用时回退到二维牌桌：主题、牌型和吉祥话也要生效。
-  // 390×844 触屏会旋转；同尺寸的鼠标窗口（拉窄的桌面浏览器）仍用竖屏布局。
-  for (const [width, height, touch] of [[1366, 768, false], [390, 844, true], [390, 844, false]]) {
+  // 390×844 触屏会旋转；同尺寸的鼠标窗口（拉窄的桌面浏览器）仍用竖屏布局。844×390 触屏校验横拿时弹字与烟花的位置。
+  for (const [width, height, touch] of [[1366, 768, false], [844, 390, true], [390, 844, true], [390, 844, false]]) {
     const page = await browser.newPage({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
     page.setDefaultTimeout(6000);
     const errors = [];
