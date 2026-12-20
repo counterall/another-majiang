@@ -20,6 +20,8 @@
   房主打开 `http://127.0.0.1:8080/?host`（必须是 127.0.0.1，房主校验按该字符串比较）
 - `npm run cloud`：云端联机服务器，配置全在环境变量（`ORIGIN`、`PASSPHRASE` 等，见 `deploy/cloud.env.example`），
   不提供网页。网页端在构建时读 `VITE_CLOUD_URL`（Pages 仓库变量），没配置就不显示「云端联机」入口
+- `npm run cloud:local` / `npm run web:cloud`：本地试玩云端联机，两者都读 `.env.cloud`（从 `.env.cloud.example` 复制，已 gitignore；
+  网页用 `vite build --mode cloud`，在 0.0.0.0:4173 预览；`HOST=0.0.0.0` 加局域网 IP 的 `ORIGIN`/`VITE_CLOUD_URL` 可让局域网设备测试）。不要把这些变量放进 `.env`/`.env.local`，否则普通构建和 E2E 也会带上云端入口
 - `npm run test:e2e` / `test:offline` / `test:lan` / `test:cloud`：`tests/*.mjs` 中的 Playwright 脚本，直接用 node 运行：
   单机（dev 服务器）、离线 PWA（构建 + preview）、局域网（构建 + 真实服务器）、云端（带 `VITE_CLOUD_URL` 构建到临时目录，
   网页与云端服务器各占一个端口）

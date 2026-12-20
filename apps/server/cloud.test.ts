@@ -83,6 +83,8 @@ test("configFromEnv 校验口令长度、房间上限和源", () => {
   const env = { ORIGIN: origin, PASSPHRASE: passphrase };
   assert.deepEqual(configFromEnv(env), { port: 3000, origin, passphrase, rooms: 2, dataDir: ".queyou-cloud" });
   assert.equal(configFromEnv({ ...env, ROOMS: "3", PORT: "4000", DATA_DIR: "/var/lib/q" }).rooms, 3);
+  assert.equal(configFromEnv({ ...env, HOST: "0.0.0.0" }).host, "0.0.0.0");
+  assert.equal(configFromEnv({ ...env, HOST: "" }).host, undefined);
   assert.throws(() => configFromEnv({ ...env, PASSPHRASE: "short" }), /PASSPHRASE/);
   assert.throws(() => configFromEnv({ ...env, PASSPHRASE: undefined }), /PASSPHRASE/);
   for (const ROOMS of ["0", "4", "1.5", "两"]) assert.throws(() => configFromEnv({ ...env, ROOMS }), /ROOMS/);
