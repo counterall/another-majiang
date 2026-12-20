@@ -75,11 +75,13 @@ try {
   await create(other);
   await other.getByText("雀友 · 云端房间").waitFor();
   const otherInvite = await inviteOf(other);
-  const third = await open();
+  // 第三位房主用竖拿的手机（旋转成横屏布局）。
+  const third = await open({ viewport: { width: 390, height: 844 }, hasTouch: true });
   await third.goto(base + "?cloud");
   await create(third);
   await third.getByText("云端房间已满，请稍后再试。").waitFor();
   await third.getByLabel("建房口令").waitFor();
+  assert.ok(await fits(third), "竖拿手机的建房表单不应溢出");
 
   // 客人（手机横屏）凭邀请链接加入，房主同意。
   const guest = await open({ viewport: { width: 844, height: 390 }, hasTouch: true });
@@ -133,6 +135,15 @@ try {
   await third.goto(base + "?cloud");
   await create(third);
   await third.getByText("雀友 · 云端房间").waitFor();
+  // 房主房间页（二维码、邀请链接和一排按钮，含确认解散）在手机两种方向下都不溢出。
+  await third.getByRole("button", { name: "解散房间" }).tap();
+  await third.getByRole("button", { name: "确认解散" }).waitFor();
+  for (const size of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
+    await third.setViewportSize(size);
+    assert.ok(await fits(third), `${size.width}×${size.height} 房主房间页不应溢出`);
+  }
+  await third.getByRole("button", { name: "取消" }).tap();
+  await third.getByRole("button", { name: "解散房间" }).waitFor();
 
   assert.equal(await host.locator(".notice").count(), 0);
   assert.deepEqual(errors, []);

@@ -164,8 +164,8 @@ function Single() {
 type BoardProps = {
   voices: number[];
   lan?: Pick<Snapshot, "profiles" | "humans">;
-  // 联机方式（局域网/云端），显示在页头。
-  mode?: string;
+  // 联机方式，显示在页头。
+  mode?: "局域网" | "云端";
   round: TableView;
   replay?: Replay;
   blessing: string;
@@ -510,6 +510,6 @@ let muted = false;
 // 云端联机服务器地址（构建时的 Pages 仓库变量）；没配置时不显示「云端联机」入口。
 const cloudUrl: string | undefined = import.meta.env.VITE_CLOUD_URL || undefined;
 const query = new URLSearchParams(location.search);
-const cloud = cloudUrl && (query.has("cloud") || query.has("room"));
+const cloud = cloudUrl && (query.has("cloud") || !!query.get("room"));
 createRoot(document.getElementById("root")!).render(cloud ? <Lan mode={{ kind: "云端", url: cloudUrl }} Board={Table}/>
   : query.has("host") || query.has("join") ? <Lan mode={{ kind: "局域网", owner: query.has("host") }} Board={Table}/> : <Single/>);

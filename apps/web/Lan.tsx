@@ -12,7 +12,7 @@ import { pickBlessing } from "./look.ts";
 type Props = {
   // 局域网：房主（`?host`）或客人（`?join`）。云端：`?cloud` 建房，`?room=<房间号>#<邀请码>` 加入。
   mode: { kind: "局域网"; owner: boolean } | { kind: "云端"; url: string };
-  Board: ComponentType<{ round: TableView; replay?: Replay; blessing: string; names: string[]; voices: number[]; lan: Pick<Snapshot, "profiles" | "humans">; mode: string; move(a: Action): void; restart?: () => void }>;
+  Board: ComponentType<{ round: TableView; replay?: Replay; blessing: string; names: string[]; voices: number[]; lan: Pick<Snapshot, "profiles" | "humans">; mode: Props["mode"]["kind"]; move(a: Action): void; restart?: () => void }>;
 };
 
 // 本机身份密钥：局域网房主、局域网客人和云端各一个（云端每人同时只在一个房间，房主和客人共用）。
@@ -77,7 +77,7 @@ export function Lan({ mode, Board }: Props) {
     socket.on("connect_error", (error: Error & { data?: Partial<Refused> }) => {
       const reason = error.data?.reason;
       // 服务器拒绝时不会自动重试：显示原因，口令类的错误回到建房表单。
-      if (cloud && reason && reason in refusals) {
+      if (cloud && reason && Object.hasOwn(refusals, reason)) {
         setRefused({ reason, room: error.data?.room });
         if (passphraseRefusals.includes(reason)) setAsking(true);
         return;
@@ -107,7 +107,7 @@ export function Lan({ mode, Board }: Props) {
       socket.connect();
     }}>
       <p>输入建房口令创建房间；客人请使用房主发来的邀请链接。</p>
-      <input type="password" aria-label="建房口令" placeholder="建房口令" required autoComplete="current-password"
+      <input type="password" aria-label="建房口令" placeholder="建房口令" required autoComplete="off"
         value={passphrase} onChange={e => setPassphrase(e.target.value)}/>
       <button className="gold">建房</button>
     </form>
@@ -119,7 +119,11 @@ export function Lan({ mode, Board }: Props) {
     <p role="alert">{refusals[refused.reason]}</p>
     {refused.room && <button className="gold" onClick={() => location.assign(`${import.meta.env.BASE_URL}?room=${refused.room}`)}>回到原房间</button>}
     {refused.reason === "版本不符" || refused.reason === "身份无效"
-      ? <button className="gold" onClick={() => location.reload()}>刷新页面</button>
+      ? <button className="gold" onClick={() => {
+        // 本机密钥格式不对时重新生成，否则刷新后还是同一个错误。
+        if (refused.reason === "身份无效") localStorage.removeItem("queyou.cloud");
+        location.reload();
+      }}>刷新页面</button>
       : <button onClick={() => location.assign(import.meta.env.BASE_URL)}>返回单机</button>}
   </article></div>;
   if (!room) return <div className="overlay">{cloud ? <article className="lobby">
@@ -168,7 +172,8 @@ export function Lan({ mode, Board }: Props) {
         <button className="gold">申请加入</button>
       </form> : <>
       {host && room.invite && invite && <>
-        <QRCodeSVG value={invite} size={144} marginSize={4} title="扫码加入"/>
+        {/* 单独一行，不与「战绩与复盘」挤在一起。 */}
+        <div><QRCodeSVG value={invite} size={144} marginSize={4} title="扫码加入"/></div>
         <p>扫码加入，或把邀请链接发给朋友</p>
         <input aria-label="邀请链接" readOnly value={invite} onFocus={e => e.currentTarget.select()}/>
         <div>
