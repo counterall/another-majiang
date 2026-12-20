@@ -164,6 +164,8 @@ function Single() {
 type BoardProps = {
   voices: number[];
   lan?: Pick<Snapshot, "profiles" | "humans">;
+  // 联机方式（局域网/云端），显示在页头。
+  mode?: string;
   round: TableView;
   replay?: Replay;
   blessing: string;
@@ -204,7 +206,7 @@ function LookDialog({ close }: { close: () => void }) {
   </dialog>;
 }
 
-function Table({ round, replay, blessing, names, voices, move, restart, single, lan }: BoardProps) {
+function Table({ round, replay, blessing, names, voices, move, restart, single, lan, mode = "局域网" }: BoardProps) {
   function playerName(s: typeof seats[number]) {
     const profile = s !== 0 && !lan?.humans[s] ? (single ?? lan)?.profiles[s] : undefined;
     return <>{names[s]}{profile && <small className="bot-level">·{profile.level}</small>}</>;
@@ -383,7 +385,7 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
     <canvas className="scene" ref={canvas} aria-hidden="true"/>
     <div className="glyphs" hidden>{tiles.map(t => <Face key={t} tile={t}/>)}</div>
     <header inert={paused || phase.kind === "结束"}>
-      <strong>雀友</strong><span>{single ? "经典麻将 · 单机" : `局域网 · 你是${winds[me]}家`}</span>
+      <strong>雀友</strong><span>{single ? "经典麻将 · 单机" : `${mode} · 你是${winds[me]}家`}</span>
       <button onClick={() => { muted = sound; setSound(!sound); }} aria-label={sound ? "关闭音效" : "开启音效"}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-5v16l-5-5H3z"/>
           <path d={sound ? "M16 8q4 4 0 8M19 5q7 7 0 14" : "M16 9l6 6m0-6-6 6"}/></svg>
@@ -493,6 +495,7 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
           <p>重新开局将放弃本局进度。</p>
           <div><small>{single.offline}</small></div>
           <History/>
+          {cloudUrl && <button onClick={() => location.assign(`${import.meta.env.BASE_URL}?cloud`)}>云端联机</button>}
           <button onClick={() => single.pause(false)}>继续游戏</button>
         </>}
         {restart ? <button className="gold" onClick={() => { select(undefined); restart(); }}>
@@ -504,6 +507,9 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
 }
 
 let muted = false;
+// 云端联机服务器地址（构建时的 Pages 仓库变量）；没配置时不显示「云端联机」入口。
+const cloudUrl: string | undefined = import.meta.env.VITE_CLOUD_URL || undefined;
 const query = new URLSearchParams(location.search);
-createRoot(document.getElementById("root")!).render(query.has("host") || query.has("join")
-  ? <Lan owner={query.has("host")} Board={Table}/> : <Single/>);
+const cloud = cloudUrl && (query.has("cloud") || query.has("room"));
+createRoot(document.getElementById("root")!).render(cloud ? <Lan mode={{ kind: "云端", url: cloudUrl }} Board={Table}/>
+  : query.has("host") || query.has("join") ? <Lan mode={{ kind: "局域网", owner: query.has("host") }} Board={Table}/> : <Single/>);

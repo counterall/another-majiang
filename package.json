@@ -8,6 +8,7 @@
     "lan": "npm run build && node apps/server/lan.ts",
     "cloud": "node apps/server/cloud.ts",
     "test:lan": "npm run build && node tests/lan.mjs",
+    "test:cloud": "npm run typecheck && node tests/cloud.mjs",
     "test:e2e": "node tests/table.mjs",
     "test:offline": "npm run build && node tests/table.mjs --offline",
     "build": "npm run typecheck && vite build",

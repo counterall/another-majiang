@@ -1,7 +1,8 @@
 # CLAUDE.md
 
 雀友：浏览器中的四人经典麻将。单机模式与电脑对战（可离线的 PWA，部署在 GitHub Pages），
-另有局域网模式：房主电脑上的 Node 服务器主持牌桌，同一网络内的其他设备加入。
+另有局域网模式：房主电脑上的 Node 服务器主持牌桌，同一网络内的其他设备加入；以及云端联机：
+云服务器上的 Node 服务器（`apps/server/cloud.ts`，部署见 `deploy/README.md`）同时主持最多 3 个房间，网页仍在 Pages。
 
 ## 命令
 
@@ -17,14 +18,17 @@
 - `npm run build`：typecheck + `vite build` → `dist/`
 - `npm run lan`：先构建，再在 :8080 提供 `dist/` 和 Socket.IO。须在仓库根目录运行；
   房主打开 `http://127.0.0.1:8080/?host`（必须是 127.0.0.1，房主校验按该字符串比较）
-- `npm run test:e2e` / `test:offline` / `test:lan`：`tests/*.mjs` 中的 Playwright 脚本，直接用 node 运行：
-  单机（dev 服务器）、离线 PWA（构建 + preview）、局域网（构建 + 真实服务器）
+- `npm run cloud`：云端联机服务器，配置全在环境变量（`ORIGIN`、`PASSPHRASE` 等，见 `deploy/cloud.env.example`），
+  不提供网页。网页端在构建时读 `VITE_CLOUD_URL`（Pages 仓库变量），没配置就不显示「云端联机」入口
+- `npm run test:e2e` / `test:offline` / `test:lan` / `test:cloud`：`tests/*.mjs` 中的 Playwright 脚本，直接用 node 运行：
+  单机（dev 服务器）、离线 PWA（构建 + preview）、局域网（构建 + 真实服务器）、云端（带 `VITE_CLOUD_URL` 构建到临时目录，
+  网页与云端服务器各占一个端口）
 - `npm run simulate -- <局数=10> <种子=1>`：电脑自对局，并断言得分零和
 - `npm run arena -- <种子数=3> <起始种子=1> <均衡|速攻|防守|大牌>`：各难度对三名普通·均衡电脑；
   种子数 ≥ 30 才输出置信区间；会打印决策 P95 毫秒数
 
 完成修改前：`npm test` 与 `npm run typecheck` 必须通过，并运行与改动相关的 E2E 脚本
-（界面 → `test:e2e`，PWA/静态资源 → `test:offline`，局域网/协议 → `test:lan`）。
+（界面 → `test:e2e`，PWA/静态资源 → `test:offline`，局域网/协议 → `test:lan`，云端/协议/联机界面 → `test:cloud`）。
 CI（`.github/workflows/pages.yml`）只在推送到 `main` 时运行 `npm test` + `npm run build` 并部署 Pages；
 CI 不跑 E2E，也没有 PR 检查，请在本地运行。
 
@@ -40,14 +44,17 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
   `single.ts` 驱动单机流程。
 - `packages/lan/protocol.ts`：Socket.IO 的 `Commands`/`Updates`/`Snapshot` 类型，以及运行时的
   `defaults`、`bots`、`shuffleVoices`（单机也会用到）。
-- `apps/web/`：React 19 + three.js 客户端。`main.tsx` 为单机，并把 `?host`/`?join` 交给 `Lan.tsx`。
+- `apps/web/`：React 19 + three.js 客户端。`main.tsx` 为单机，并把 `?host`/`?join`（局域网）和 `?cloud`/`?room=<房间号>#<邀请码>`
+  （云端，需 `VITE_CLOUD_URL`）交给 `Lan.tsx`；单机暂停菜单里有「云端联机」入口。
   `scene.ts` 为 3D 牌桌，`layout.ts` 的 `layoutMapper` 把屏幕外框换回布局坐标。`Review.tsx`/`history.ts` 负责战绩与复盘。`voice.ts` 播放报牌语音。
   `look.ts` 为外观（主题、牌型、吉祥话）：页面颜色在 `table.css` 的 `[data-theme]`/`[data-tiles]` 变量中，
   3D 颜色和光色在 `look.ts` 的表中，增改主题或牌型两边都要改。
 - `apps/server/room.ts`：一个房间的牌桌逻辑（`openRoom`：座位、申请审批、电脑决策、存档，连接表和消息只属于本房间），
   `loadRoom` 读回存档并补默认值，`socketOptions(heartbeat)` 为共用的 Socket.IO 选项。
   `apps/server/lan.ts`：局域网服务器，只有一个房间，负责静态文件、Origin 校验、「房主从 127.0.0.1 连接」和邀请地址（`urls`）。
-  两个应用各有一个 `decision.worker.ts` 用于高难度电脑。
+  `apps/server/cloud.ts`：云端服务器 `serveCloud`，多个房间（`ROOMS` 1～3），共享口令建房、邀请码加入，只提供 Socket.IO 和 `/health`。
+  `deploy/`：Caddyfile、systemd 服务、环境变量模板和中文部署步骤。
+  两个应用各有一个 `decision.worker.ts` 用于高难度电脑（云端只允许普通/困难，不用 worker）。
 
 ## 规则
 
@@ -66,6 +73,12 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
   多个座位共用同一版本。版本号过期的 `move` 和同一窗口内的重复应答静默忽略（连点），不发 notice。
   有客人掉线时对局暂停，房主可以 `release` 该座位改由电脑接替，或 `abandon` 放弃本局（庄家不变）。
   所有连接的 Origin 都必须与 Host 一致；房主（0 号座位）还必须从 127.0.0.1 连接。修改 `protocol.ts` 时须同时修改服务器和客户端。
+- **云端服务器同样不信任客户端。** 握手 `auth` 为 `CloudAuth`（带 `protocolVersion`，改协议时加一），Origin 必须等于 `ORIGIN`。
+  建房 `{ passphrase }`（建房人即房主，每个密钥最多一个房间），加入 `{ room, code }`（已入座的密钥重连不需要邀请码）。
+  **每人同时只在一个房间**：已在某房间入座时连别的房间被拒（`已在其他房间`，带 `data.room`），未入座的连接换房时断开。
+  拒绝原因在 `connect_error` 的 `data.reason`（`refusals`），客户端显示原因并不再重试。只对口令错误按来源限流
+  （`X-Forwarded-For` 最后一项，IPv6 按 /64）。房主可 `rotate` 换邀请码、`dissolve` 解散；房间内无人连接 30 分钟自动解散。
+  云端电脑只允许普通/困难（`Snapshot.levels`），界面下拉按这个过滤后的列表取值。
 - **基础路径。** Vite 的 `base` 取自 `BASE_PATH`（CI 中为 `/<仓库名>/`）。使用
   `import.meta.env.BASE_URL`，不要写死 `/`。
 - **PWA。** Service worker 在 `vite.config.ts` 中生成，在 `main.tsx` 中手动注册，且只在 HTTPS 或本机地址的
@@ -114,10 +127,12 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
 - **持久化格式没有迁移：**
   - `.queyou/table.json`：整个局域网房间，包括进行中的 `Round`，服务器启动时原样读回。
     新增字段须在 `room.ts` 的 `loadRoom` 中补默认值（如 `room.dealer ??= 0`）。
+  - 云端 `DATA_DIR/rooms/<房间号>.json`：同样的房间存档，另含 `id` 和邀请码 `code`；启动时全部读回（`cloud.ts` 里补默认值，
+    读不了的改名 `.bad`），房间解散时删除。
   - IndexedDB `queyou-history` v1（store `games`，索引 `date`，保留最近 100 局）。记录中每一步存有
     `botView` 和动作，整局另存最终的 `TableView`（`final`），结构变化会使已保存对局无法复盘（只增可选字段时例外，如 `final` 的 `latest`/`reveal`，旧记录没有）。需提升数据库版本并在 `upgrade` 中处理。
   - localStorage `queyou.look.v1`（外观，`{ theme, tiles }`，两项分别校验，无效项回到默认）。
-  - localStorage `queyou.opponents.v1`：结构变化时提升后缀。`queyou.host`/`queyou.guest` 是服务器会校验的
+  - localStorage `queyou.opponents.v1`：结构变化时提升后缀。`queyou.host`/`queyou.guest`（局域网）和 `queyou.cloud`（云端，房主与客人共用）是服务器会校验的
     48 位十六进制身份密钥，保持格式不变。
 
 - **霞鹜文楷子集（`apps/web/fonts/`，OFL）只含 `scripts/font-glyphs.ts` 中的字。** 用这个字体
@@ -135,7 +150,7 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
   修改界面文字时须同步更新 `tests/*.mjs`。
 - 出现任何 `pageerror`，脚本都会失败；`tests/table.mjs` 还会断言语音片段不重叠。
 - `tests/lan.mjs` 会在仓库根目录创建 `dist-lan-test-*`（脚本结束时删除，进程中断时可能残留），
-  该目录未被 gitignore，不要提交。
+  该目录未被 gitignore，不要提交。`tests/cloud.mjs` 的 `dist-cloud-test-*` 同理（已 gitignore）。
 
 ## 约定
 
@@ -145,4 +160,4 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
   界面文字、错误信息和注释使用简体中文。
 - 没有 linter 或格式化工具：沿用周围代码风格（2 空格缩进、双引号、分号）。
 - 单元测试：`*.test.ts` 与代码放在一起，使用 `node:test` + `node:assert/strict`。
-- 不要提交 `dist/`、`node_modules/`、`.queyou/` 或 `dist-lan-test-*`。
+- 不要提交 `dist/`、`node_modules/`、`.queyou/`、`.queyou-cloud/`、`dist-lan-test-*` 或 `dist-cloud-test-*`。
