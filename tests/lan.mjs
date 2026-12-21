@@ -120,21 +120,28 @@ async function protocol() {
     assert.deepEqual(host.state.names.slice(1, 3), ["叶师傅", "叶师傅"]);
     const revision = guest.state.revision;
     const index = (socket, kind) => socket.state.table.actions.findIndex(a => a.kind === kind);
-    // 同一窗口内重复应答静默忽略。
-    const pong = index(guest, "碰");
-    await notices(guest, () => { guest.emit("move", revision, pong); guest.emit("move", revision, pong); }, []);
+    // 按优先级依次询问：能碰的客人回答前，房主的吃不出现，提交也不成立。
+    assert.deepEqual(host.state.table.actions, []);
+    assert.ok(index(guest, "碰") >= 0);
+    await notices(host, () => host.emit("move", revision, 0), ["当前不能执行此操作。"]);
+    // 客人选过：同一窗口内重复应答静默忽略，窗口仍开着，房主的吃出现，版本号不变。
+    const pass = index(guest, "过");
+    await notices(guest, () => { guest.emit("move", revision, pass); guest.emit("move", revision, pass); }, []);
+    await until(() => index(host, "吃") >= 0, "客人过后房主未出现吃");
     assert.equal(guest.state.table.phase.kind, "响应");
     assert.deepEqual(guest.state.table.actions, []);
+    assert.equal(host.state.revision, revision);
     // 对局中客人不能放弃或离开；房主不能移除在线客人、电脑或自己的座位。
     await notices(guest, () => { guest.emit("abandon"); guest.emit("release", 1); },
       ["当前不能放弃本局。", "不能移除此座位。"]);
     await notices(host, () => { host.emit("release", 1); host.emit("release", 2); host.emit("release", 0); },
       ["不能移除此座位。", "不能移除此座位。", "不能移除此座位。"]);
-    // 房主选过，窗口关闭（碰成立）：再用旧版本号出牌静默忽略，其他校验失败照常报错。
-    await notices(host, () => host.emit("move", revision, index(host, "过")), []);
-    await until(() => guest.state.table.phase.kind === "出牌" && guest.state.revision === revision + 1, "碰未成立");
+    // 房主吃，窗口关闭：再用旧版本号出牌静默忽略，其他校验失败照常报错。
+    await notices(host, () => host.emit("move", revision, index(host, "吃")), []);
+    await until(() => guest.state.table.phase.kind === "出牌" && guest.state.revision === revision + 1, "吃未成立");
+    assert.equal(guest.state.table.phase.seat, 0);
     await notices(host, () => host.emit("move", revision, 0), []);
-    await notices(host, () => { host.emit("move", revision + 5, 0); host.emit("move", revision + 1, 0); },
+    await notices(guest, () => { guest.emit("move", revision + 5, 0); guest.emit("move", revision + 1, 0); },
       ["对局暂停或操作已过期。", "当前不能执行此操作。"]);
     // 客人掉线：按座位编号报告，而不是同名的 2 号电脑。
     guest.disconnect();

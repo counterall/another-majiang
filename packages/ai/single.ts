@@ -5,7 +5,8 @@ import { decide } from "./bot.ts";
 import type { Profiles } from "./profile.ts";
 
 export function thinkingDelay(phase: Round["phase"]) {
-  // 响应立即应答：有人能抢与没人能抢时节奏一致，不泄露他家手牌。
+  // 响应立即应答：引擎按优先级依次询问（胡 > 碰/明杠 > 吃），电脑瞬间回答，
+  // 真人的提示晚出现也看不出前面是否有人能抢。
   if (phase.kind === "结束" || phase.kind === "响应") return 0;
   // Keep pacing independent of the shuffle and of private hand strength.
   const [a, b] = crypto.getRandomValues(new Uint16Array(2));

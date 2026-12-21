@@ -14,25 +14,79 @@ function fixture(hands: Tile[][]): Round {
   };
 }
 
-test("先响应的吃不能覆盖碰，重复响应无效", () => {
+// 能胡也能碰五万的听牌手牌（五万对子 + 一二三筒、四五六筒、七八九条、中中）。
+const both: Tile[] = [
+  "五万", "五万", "一筒", "二筒", "三筒", "四筒", "五筒", "六筒",
+  "七条", "八条", "九条", "中", "中",
+];
+const chi = [{ kind: "吃", tile: "三万" }, { kind: "过" }];
+// 下家听牌时既能胡也能吃：按最高一项比较，吃不单独过滤。
+const winOrChi = [{ kind: "胡" }, { kind: "吃", tile: "三万" }, { kind: "过" }];
+
+test("吃要等能碰的人先回答：碰家过后吃才出现，重复响应无效", () => {
   const r = fixture([["五万"], ["三万", "四万"], ["五万", "五万", "东"], []]);
   play(r, 0, { kind: "出牌", tile: "五万" });
+  assert.deepEqual(legalActions(r, 1), []);
+  assert.throws(() => play(r, 1, { kind: "吃", tile: "三万" }));
+  assert.deepEqual(legalActions(r, 2), [{ kind: "碰" }, { kind: "过" }]);
+  play(r, 2, { kind: "过" });
+  assert.throws(() => play(r, 2, { kind: "过" }));
+  assert.deepEqual(legalActions(r, 1), chi);
   play(r, 1, { kind: "吃", tile: "三万" });
-  assert.throws(() => play(r, 1, { kind: "过" }));
+  assert.equal(r.melds[1][0].kind, "吃");
+});
+
+test("碰家碰了，吃方始终没有选项（视为已过），窗口直接结算", () => {
+  const r = fixture([["五万"], ["三万", "四万"], ["五万", "五万", "东"], []]);
+  play(r, 0, { kind: "出牌", tile: "五万" });
   play(r, 2, { kind: "碰" });
   assert.deepEqual(r.hands[1], ["三万", "四万"]);
   assert.deepEqual(legalActions(r, 2), [{ kind: "出牌", tile: "东" }]);
   assert.equal(r.melds[2][0].kind, "碰");
 });
 
-test("一炮多响优先于明杠，胡牌次序不影响结果", () => {
+test("吃和碰都要等能胡的人先回答", () => {
+  const r = fixture([["五万"], ["三万", "四万"], ["五万", "五万", "东"], [...waiting]]);
+  play(r, 0, { kind: "出牌", tile: "五万" });
+  assert.deepEqual(legalActions(r, 1), []);
+  assert.deepEqual(legalActions(r, 2), []);
+  assert.deepEqual(legalActions(r, 3), [{ kind: "胡" }, { kind: "过" }]);
+  play(r, 3, { kind: "过" });
+  assert.deepEqual(legalActions(r, 1), []);
+  assert.deepEqual(legalActions(r, 2), [{ kind: "碰" }, { kind: "过" }]);
+  play(r, 2, { kind: "过" });
+  assert.deepEqual(legalActions(r, 1), chi);
+  // 胡家胡了：碰和吃都不再出现，一局直接结束。
+  const won = fixture([["五万"], ["三万", "四万"], ["五万", "五万", "东"], [...waiting]]);
+  play(won, 0, { kind: "出牌", tile: "五万" });
+  play(won, 3, { kind: "胡" });
+  assert.deepEqual(won.phase, { kind: "结束", result: "点炮", payer: 0, winners: [3], tile: "五万" });
+});
+
+test("一炮多响同时询问，优先于明杠，胡牌次序不影响结果", () => {
   const r = fixture([["五万"], [...waiting], ["五万", "五万", "五万"], [...waiting]]);
   play(r, 0, { kind: "出牌", tile: "五万" });
-  play(r, 2, { kind: "明杠" });
+  assert.deepEqual(legalActions(r, 1), winOrChi);
+  assert.deepEqual(legalActions(r, 3), [{ kind: "胡" }, { kind: "过" }]);
+  assert.deepEqual(legalActions(r, 2), []);
   play(r, 3, { kind: "胡" });
+  assert.deepEqual(legalActions(r, 1), winOrChi);
   play(r, 1, { kind: "胡" });
   assert.deepEqual(r.scores, [-2, 1, 0, 1]);
   assert.deepEqual(r.phase, { kind: "结束", result: "点炮", payer: 0, winners: [1, 3], tile: "五万" });
+});
+
+test("自己能胡能碰、对方能胡：同时询问，对方胡后列表不变，选碰被胡压过", () => {
+  const r = fixture([["五万"], [...waiting], [...both], []]);
+  play(r, 0, { kind: "出牌", tile: "五万" });
+  const mine = [{ kind: "胡" }, { kind: "碰" }, { kind: "过" }];
+  assert.deepEqual(legalActions(r, 2), mine);
+  assert.deepEqual(legalActions(r, 1), winOrChi);
+  play(r, 1, { kind: "胡" });
+  assert.deepEqual(legalActions(r, 2), mine);
+  play(r, 2, { kind: "碰" });
+  assert.deepEqual(r.melds[2], []);
+  assert.deepEqual(r.phase, { kind: "结束", result: "点炮", payer: 0, winners: [1], tile: "五万" });
 });
 
 test("补杠被抢保留原碰且不收杠分，无人抢才从牌尾补牌", () => {
@@ -74,8 +128,11 @@ test("从发牌到流局，逐轮摸打并保留全部 136 张牌", () => {
   for (let i = 0; i < 84; i++) {
     const seat = ([0, 1, 2, 3] as const)[i % 4];
     play(r, seat, { kind: "出牌", tile: r.hands[seat][13] });
-    for (const s of [0, 1, 2, 3] as const) {
-      if (legalActions(r, s).some(a => a.kind === "过")) play(r, s, { kind: "过" });
+    // 按优先级依次询问：优先的人过了，后面的人才有选项。
+    while (r.phase.kind === "响应") {
+      const s = ([0, 1, 2, 3] as const).find(s => legalActions(r, s).length);
+      if (s === undefined) break;
+      play(r, s, { kind: "过" });
     }
   }
   assert.deepEqual(r.phase, { kind: "结束", result: "流局" });

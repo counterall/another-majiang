@@ -55,28 +55,48 @@ export function sequence(start: Tile) {
   return tiles.slice(i, i + 3);
 }
 
-function replies(r: Round, w: Window, seat: Seat): Reply[] {
+// 不考虑他家优先级时本座位能做的应答。
+function options(r: Round, w: Window, seat: Seat): Reply[] {
   if (seat === w.seat || w.replies[seat]) return [];
   const hand = r.hands[seat];
-  const options: Reply[] = [];
-  if (canWin([...hand, w.tile], r.melds[seat])) options.push({ kind: "胡" });
+  const list: Reply[] = [];
+  if (canWin([...hand, w.tile], r.melds[seat])) list.push({ kind: "胡" });
   if (w.source === "出牌" && r.wall.length) {
     const count = hand.filter(t => t === w.tile).length;
-    if (count >= 2) options.push({ kind: "碰" });
-    if (count === 3) options.push({ kind: "明杠" });
+    if (count >= 2) list.push({ kind: "碰" });
+    if (count === 3) list.push({ kind: "明杠" });
     const i = tiles.indexOf(w.tile);
     if (seat === next(w.seat) && i < 27) {
       // 吃牌动作以顺子的第一张区分不同吃法。
       for (let j = i - 2; j <= i; j++) {
         if (j < 0 || j % 9 > 6) continue;
         if (sequence(tiles[j]).every(t => t === w.tile || hand.includes(t))) {
-          options.push({ kind: "吃", tile: tiles[j] });
+          list.push({ kind: "吃", tile: tiles[j] });
         }
       }
     }
   }
-  if (options.length) options.push({ kind: "过" });
-  return options;
+  if (list.length) list.push({ kind: "过" });
+  return list;
+}
+
+const rank = (reply: Reply) =>
+  reply.kind === "胡" ? 3 : reply.kind === "碰" || reply.kind === "明杠" ? 2 : reply.kind === "吃" ? 1 : 0;
+const highest = (replies: Reply[]) => Math.max(0, ...replies.map(rank));
+
+// 按优先级依次询问：还有更高优先级的座位没回答时本座位暂无选项；已有更高优先级的应答时视为已过。
+// 只按座位最高一项比较、不逐项过滤，所以一旦给出，列表在本座位回答前不会变化（下标稳定）。
+// 只有胡能并列（碰/杠最多一家、吃只有下家），一炮多响的几家同时询问。
+function replies(r: Round, w: Window, seat: Seat): Reply[] {
+  const own = options(r, w, seat);
+  if (!own.length) return own;
+  const mine = highest(own);
+  for (const s of seats) {
+    if (s === seat || s === w.seat) continue;
+    const answered = w.replies[s];
+    if ((answered ? rank(answered) : highest(options(r, w, s))) > mine) return [];
+  }
+  return own;
 }
 
 export function legalActions(r: Round, seat: Seat): Action[] {
