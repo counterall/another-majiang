@@ -4,15 +4,12 @@ import type { TableView } from "../engine/table.ts";
 import type { Replay } from "../engine/replay.ts";
 
 export const bots = [1, 2, 3] as const;
-export function shuffleVoices() {
-  const order = [0, 1, 2, 3];
-  const random = crypto.getRandomValues(new Uint32Array(4));
-  for (let i = 3; i > 0; i--) {
-    const j = Math.floor(random[i] / 2 ** 32 * (i + 1));
-    [order[i], order[j]] = [order[j], order[i]];
-  }
-  return order;
-}
+// 电脑默认名（按座位）：1 号座位阿花、2 号叶师傅、3 号雷当。0 号座位是房主（单机时是玩家）。
+export const botNames = { 1: "阿花", 2: "叶师傅", 3: "雷当" } as const;
+// 每个座位的固定报牌声音（voiceOffsets.ts 里的声音下标：0 zm_yunjian 男、1 zm_yunyang 男、
+// 2 zf_xiaobei 女、3 zf_xiaoxiao 女）：1 阿花 → zf_xiaoxiao，2 叶师傅 → zm_yunjian，
+// 3 雷当 → zm_yunyang；0 号座位是人类，不播语音，占位。
+export const seatVoices: number[] = [2, 3, 0, 1];
 export type Opponents = Record<typeof bots[number], Profile>;
 export const defaults: Opponents = {
   1: { level: "普通", style: "速攻" },

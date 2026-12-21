@@ -347,7 +347,10 @@ article .reveal .face.pick { margin-left: .3em }
 .look [role=alert] { color: var(--accent) }
 .profiles { display: grid; grid-template-columns: auto 1fr 1fr; align-items: center; gap: .6em 1em }
 .profile { display: contents }
-.lobby input, .lobby select { background: var(--panel-2); color: #fff4d6; border: 1px solid var(--trim); font: inherit; border-radius: 6px; padding: .45em; max-width: 100%; user-select: text }
+.lobby input, .lobby select, .nickname input { background: var(--panel-2); color: #fff4d6; border: 1px solid var(--trim); font: inherit; border-radius: 6px; padding: .45em; max-width: 100%; user-select: text }
+.nickname { margin: .4em 0 }
+.nickname label { display: flex; align-items: center; gap: .6em }
+.nickname input { flex: 1; min-width: 0 }
 .place { display: flex; align-items: center; gap: .6em; margin: .6em 0; flex-wrap: wrap }
 .place span { margin-right: auto }
 .lobby button:disabled { opacity: .55 }

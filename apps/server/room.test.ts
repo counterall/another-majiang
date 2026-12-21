@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { Server } from "socket.io";
 import { io as connect, type Socket } from "socket.io-client";
 import type { Commands, Snapshot, Updates } from "../../packages/lan/protocol.ts";
-import { defaults } from "../../packages/lan/protocol.ts";
+import { defaults, seatVoices } from "../../packages/lan/protocol.ts";
 import { loadRoom, openRoom, socketOptions } from "./room.ts";
 
 const key = (n: number) => n.toString(16).padStart(48, "0");
@@ -69,13 +69,12 @@ test("loadRoom 给旧存档补默认值，文件不存在时返回空房间", ()
     assert.deepEqual(empty.players, [null, null, null, null]);
     assert.deepEqual(empty.profiles, defaults);
     assert.equal(empty.dealer, 0);
-    assert.equal(empty.voices.length, 4);
+    assert.equal("voices" in empty, false, "语音固定按座位分配，不再存在房间里");
     const file = `${directory}/old.json`;
-    writeFileSync(file, JSON.stringify({ players: [null, null, null, null], profiles: defaults, revision: 3 }));
+    writeFileSync(file, JSON.stringify({ players: [null, null, null, null], profiles: defaults, revision: 3, voices: [0, 1, 2, 3] }));
     const old = loadRoom(file);
     assert.equal(old.dealer, 0);
     assert.equal(old.revision, 3);
-    assert.deepEqual([...old.voices].sort(), [0, 1, 2, 3]);
   } finally {
     rmSync(directory, { recursive: true });
   }
@@ -89,6 +88,8 @@ test("同一服务器上的两个房间各自广播、各自存档，消息不�
     await until(() => !!a.states.length && !!b.states.length);
     assert.equal(a.states.at(-1)?.me, 0);
     assert.deepEqual(a.states.at(-1)?.urls, ["url-a"]);
+    assert.deepEqual(a.states.at(-1)?.names, ["房主", "阿花", "叶师傅", "雷当"]);
+    assert.deepEqual(a.states.at(-1)?.voices, seatVoices);
     assert.equal(b.states.at(-1)?.me, 0);
     assert.deepEqual(b.states.at(-1)?.urls, ["url-b"]);
 
@@ -174,6 +175,7 @@ test("掉线、拒绝提示、开局与重连顶号只影响本房间", async ()
     await settle();
     assert.equal(a.states.at(-1)?.revision, 1);
     assert.ok(a.states.at(-1)?.table);
+    assert.deepEqual(a.states.at(-1)?.voices, seatVoices, "开局后仍发固定语音表");
     assert.ok(save("a").round);
     assert.equal(save("a").revision, 1);
     assert.equal(b.states.length, bCount);

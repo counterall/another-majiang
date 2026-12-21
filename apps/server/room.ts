@@ -10,12 +10,11 @@ import { legalActions, nextDealer, play, startRound, type Action, type Round } f
 import { botView } from "../../packages/engine/view.ts";
 import { seats, tableView } from "../../packages/engine/table.ts";
 import type { Seat } from "../../packages/engine/score.ts";
-import { bots, defaults, shuffleVoices, type Commands, type Updates, type Opponents } from "../../packages/lan/protocol.ts";
+import { bots, botNames, defaults, seatVoices, type Commands, type Updates, type Opponents } from "../../packages/lan/protocol.ts";
 
 type Player = { name: string; key: string };
 // 一个房间的存档（局域网为 `.queyou/table.json`），原样写入 JSON。
 export type RoomState = {
-  voices: number[];
   players: (Player | null)[];
   profiles: Opponents;
   round?: Round;
@@ -27,13 +26,12 @@ export type RoomState = {
 
 // 没有任何人入座的新房间。
 export function newRoom(): RoomState {
-  return { players: [null, null, null, null], profiles: structuredClone(defaults), revision: 0, voices: shuffleVoices(), dealer: 0 };
+  return { players: [null, null, null, null], profiles: structuredClone(defaults), revision: 0, dealer: 0 };
 }
 
-// 读回存档并给旧版存档缺少的字段补默认值；文件不存在时返回空房间。
+// 读回存档并给旧版存档缺少的字段补默认值；文件不存在时返回空房间。旧存档里多余的 voices 字段无害。
 export function loadRoom(file: string): RoomState {
   const room: RoomState = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : newRoom();
-  room.voices ??= shuffleVoices();
   // 旧版 table.json 没有庄家字段。
   room.dealer ??= 0;
   if (room.round) room.round.dealer ??= 0;
@@ -87,12 +85,12 @@ export function openRoom(io: IO, room: RoomState, options: RoomOptions) {
   }
 
   function broadcast() {
-    const names = room.players.map((p, i) => p?.name ?? ["房主", "小林", "老周", "阿晴"][i]);
+    const names = seats.map(s => room.players[s]?.name ?? (s === 0 ? "房主" : botNames[s]));
     for (const [key, id] of connections) {
       const me = seatOf(key);
       io.to(id).emit("state", {
         me: me ?? null, names, missing: missing(), humans: room.players.map(Boolean),
-        profiles: room.profiles, voices: room.voices, waiting: pending.has(id),
+        profiles: room.profiles, voices: seatVoices, waiting: pending.has(id),
         requests: me === 0 ? Array.from(pending, ([id, p]) => ({ id, name: p.name })) : [],
         urls: me === 0 ? options.urls?.() ?? [] : [], playing: !!room.round, revision: room.revision,
         invite: me === 0 ? options.invite?.() : undefined, levels: options.levels && [...options.levels],
@@ -201,7 +199,6 @@ export function openRoom(io: IO, room: RoomState, options: RoomOptions) {
       if (!isHost() || room.round || missing().length || pending.size)
         return reject("请先处理申请，并确认所有玩家在线。");
       room.round = startRound(Math.random, room.dealer);
-      room.voices = shuffleVoices();
       room.records = seats.map(() => ({ id: randomUUID(), steps: [] }));
       room.revision++;
       update();

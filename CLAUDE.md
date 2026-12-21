@@ -45,11 +45,15 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
   `efficiency.ts` 计算向听。`search.ts` 对隐藏手牌采样做蒙特卡洛推演（专家 64 / 大师 256 次）。
   `single.ts` 驱动单机流程。
 - `packages/lan/protocol.ts`：Socket.IO 的 `Commands`/`Updates`/`Snapshot` 类型，以及运行时的
-  `defaults`、`bots`、`shuffleVoices`（单机也会用到）。
+  `defaults`、`bots`、`botNames`（1 阿花、2 叶师傅、3 雷当）、`seatVoices`（按座位固定的报牌声音，
+  单机与服务器共用）。`Snapshot.voices` 保留，服务器总是发这张固定表（0 号座位人类占位）。
 - `apps/web/`：React 19 + three.js 客户端。`main.tsx` 为单机，并把 `?host`/`?join`（局域网）和 `?cloud`/`?room=<房间号>#<邀请码>`
   （云端，需 `VITE_CLOUD_URL`）交给 `Lan.tsx`；单机暂停菜单里有「云端联机」入口。
   `scene.ts` 为 3D 牌桌，`layout.ts` 的 `layoutMapper` 把屏幕外框换回布局坐标。`Review.tsx`/`history.ts` 负责战绩与复盘。`voice.ts` 播放报牌语音。
-  `totals.ts` 为单机累计积分（localStorage，不碰别的 DOM，可单元测试）。
+  `totals.ts` 为单机累计积分（localStorage，不碰别的 DOM，可单元测试）；`name.ts` 为单机昵称（同样是 localStorage，可单元测试）。
+  单机暂停菜单可改昵称（用 `<label>` 包输入框，失焦/回车提交，修剪后 1～8 字、不能与电脑同名，清空回到「你」），立即生效；
+  单机名牌、结算、战绩用昵称，状态栏自己的座位始终显示「你」（`statusText` 传入的 `names` 把自己位置换成「你」）。
+  联机名牌自己仍显示「你」；加入表单预填保存的昵称。
   `look.ts` 为外观（主题、牌型、吉祥话）：页面颜色在 `table.css` 的 `[data-theme]`/`[data-tiles]` 变量中，
   3D 颜色和光色在 `look.ts` 的表中，增改主题或牌型两边都要改。
 - `apps/server/room.ts`：一个房间的牌桌逻辑（`openRoom`：座位、申请审批、电脑决策、存档，连接表和消息只属于本房间），
@@ -68,7 +72,8 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
 - **隐藏信息。** 玩家只拿到 `tableView`，电脑只拿到 `botView`。两者都隐藏他家手牌和暗杠（为 `null`），
   `tableView` 还会去掉响应阶段的 `replies`；`reveal` 只在结束时列出胡牌者（含其暗杠），没胡的人始终不公开。电脑不得读取真实牌墙；`search.ts` 只对未见牌采样。
 - **确定性。** 只有 `startRound`/`deal` 接收注入的 `random`。电脑对同一视图的决策是确定的
-  （推演用视图的哈希作种子）。`thinkingDelay` 和 `shuffleVoices` 有意使用 `crypto`。
+  （推演用视图的哈希作种子）。只有 `thinkingDelay` 有意使用 `crypto`；报牌语音按座位性别固定
+  （`seatVoices`：1 阿花 zf_xiaoxiao、2 叶师傅 zm_yunjian、3 雷当 zm_yunyang），不再每局随机。
 - **高难度电脑（`usesSearch`：专家/大师）在 worker 中运行。** 失败时服务器降级为困难并发送提示；
   浏览器则显示警告并暂停。其他难度在主线程运行，必须保持轻量。改动电脑策略后用 `simulate`/`arena` 检查。
 - **局域网服务器不信任客户端。** 像现有处理函数一样校验每个 socket 参数。出牌为 `move(revision, index)`，
@@ -136,11 +141,15 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
     读不了的改名 `.bad`），房间解散时删除。
   - IndexedDB `queyou-history` v1（store `games`，索引 `date`，保留最近 100 局）。记录中每一步存有
     `botView` 和动作，整局另存最终的 `TableView`（`final`），结构变化会使已保存对局无法复盘（只增可选字段时例外，如 `final` 的 `latest`/`reveal`，旧记录没有）。需提升数据库版本并在 `upgrade` 中处理。
-  - localStorage `queyou.totals.v1`（单机累计积分，`apps/web/totals.ts`）：`{ scores: { 你, 小林, 老周, 阿晴 → 整数 }, dealer: 0–3, counted }`。
-    按玩家名（`singleNames`）而不是座位或难度保存；`dealer` 是下一局的庄家；`counted` 是最后计入的局（replay）id，按它去重。
+  - localStorage `queyou.totals.v2`（单机累计积分，`apps/web/totals.ts`）：`{ scores: { 你, 阿花, 叶师傅, 雷当 → 整数 }, dealer: 0–3, counted }`。
+    按玩家名（`singleNames`）而不是座位或难度保存；玩家自己的键始终是「你」，改昵称不影响积分；`dealer` 是下一局的庄家；`counted` 是最后计入的局（replay）id，按它去重。
     一局进入结束时（`Single` 的 effect，电脑胡牌也算）计入并保存 `nextDealer`；中途「重新开局」计入已付的杠钱，庄家不变。
     进行中的那局不保存（刷新会丢掉它已付的杠钱）。任何一项无效都回到全 0、庄家 0 并提示；结构变化时提升后缀。
     `round.scores` 仍是每局从 0 开始（战绩、复盘净分、`simulate` 依赖它），累计只在界面上相加。局域网/云端没有累计分。
+    没有 v2 时从 `queyou.totals.v1` 按名字迁移（小林→阿花、老周→叶师傅、阿晴→雷当，不依赖 JSON 键顺序）：有效 v1 迁移并立即写入 v2，
+    v1 保留不动（旧版页面只读写 v1，不会覆盖 v2）；无效 v1 照旧回到全 0 并提示，不写 v2。v2 存在时优先读 v2。
+  - localStorage `queyou.name.v1`（单机昵称，`apps/web/name.ts`）：保存修剪后的字符串；没有、读取失败或内容无效时回到「你」并提示。
+    联机加入表单预填这里的昵称（是「你」或没有时留空）。
   - localStorage `queyou.look.v1`（外观，`{ theme, tiles }`，两项分别校验，无效项回到默认）。
   - localStorage `queyou.opponents.v1`：结构变化时提升后缀。`queyou.host`/`queyou.guest`（局域网）和 `queyou.cloud`（云端，房主与客人共用）是服务器会校验的
     48 位十六进制身份密钥，保持格式不变。
@@ -156,7 +165,7 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
   390×844 鼠标一轮是拉窄的桌面窗口，仍用竖屏布局。
 - 它用 LCG 固定 `Math.random`，并用 `page.clock` 每次推进 4 秒等电脑出牌，然后断言精确值。
   电脑的出牌节奏必须通过 `setTimeout`/`thinkingDelay` 实现（< 4 秒）。
-- 选择器依赖中文可见文字和 aria 标签（`小林难度`、`复盘本局` 等）及结构（`footer button`、`.center` 等）。
+- 选择器依赖中文可见文字和 aria 标签（`阿花难度`、`复盘本局` 等）及结构（`footer button`、`.center` 等）。
   修改界面文字时须同步更新 `tests/*.mjs`。
 - 出现任何 `pageerror`，脚本都会失败；`tests/table.mjs` 还会断言语音片段不重叠。
 - `tests/lan.mjs` 会在仓库根目录创建 `dist-lan-test-*`（脚本结束时删除，进程中断时可能残留），

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { advance, nextSeat, thinkingDelay } from "../../packages/ai/single.ts";
 import { levels, styles, usesSearch, type Profile } from "../../packages/ai/profile.ts";
@@ -7,7 +7,7 @@ import type { Seat } from "../../packages/engine/score.ts";
 import { botView } from "../../packages/engine/view.ts";
 import { seats, winds, tableView, type TableView } from "../../packages/engine/table.ts";
 import { claimLost } from "../../packages/engine/calls.ts";
-import { bots as opponents, defaults, shuffleVoices, type Opponents, type Snapshot } from "../../packages/lan/protocol.ts";
+import { botNames, bots as opponents, defaults, seatVoices, type Opponents, type Snapshot } from "../../packages/lan/protocol.ts";
 import { useVoice } from "./voice.ts";
 import { popDuration, useCallPop } from "./callPop.ts";
 import { Pops, placePops } from "./Pops.tsx";
@@ -22,13 +22,12 @@ import "./table.css";
 import { createTable } from "./scene.ts";
 import "./immersive.css";
 import { applyLook, getLook, pickBlessing, setLook, subscribeLook, themeNames, tileNames, type Look } from "./look.ts";
-import { clearTotals, countRound, loadTotals, saveTotals, singleNames, totalsBySeat, type Totals } from "./totals.ts";
+import { checkName, defaultName, loadName, saveName } from "./name.ts";
+import { clearTotals, countRound, loadTotals, saveTotals, totalsBySeat, type Totals } from "./totals.ts";
 
 // 模块导入时就设置主题，首屏不会先闪一下默认配色。
 applyLook(getLook());
 
-// saveGame 与 Table 的 names 要可变数组，singleNames 是只读元组。
-const singleNameList = [...singleNames];
 const singleHumans = [true, false, false, false];
 const score = (n: number) => n > 0 ? `+${n}` : n;
 const deal = (dealer: Seat = 0) => startRound(Math.random, dealer);
@@ -103,8 +102,10 @@ function Single() {
   const offline = useOfflineStatus();
   // 累计积分与庄家从 localStorage 读回；进行中的那局不保存，刷新后按保存的庄家开新局。
   const [{ totals, warning: totalsWarning }, setTotals] = useState(loadTotals);
+  const [{ name: nickname, warning: nameWarning }, setName] = useState(loadName);
+  // names 必须是稳定引用：它是 saveGame 与抢牌提示 effect 的依赖，内联数组会让每次渲染都重复写 IndexedDB。
+  const names = useMemo(() => [nickname, botNames[1], botNames[2], botNames[3]], [nickname]);
   const [round, setRound] = useState(() => deal(totals.dealer));
-  const [voices, setVoices] = useState(shuffleVoices);
   const [replay, setReplay] = useState(newReplay);
   // 吉祥话跟随每局的 replay：只在开新局时换一句。
   const [blessing, setBlessing] = useState(pickBlessing);
@@ -123,6 +124,14 @@ function Single() {
   function commit(next: Totals) {
     if (next === totals) return;
     setTotals({ totals: next, warning: saveTotals(next) ? "" : "本地保存失败，积分仅在本次打开页面期间有效。" });
+  }
+  // 提交昵称：无效时返回提示、不改名字；有效时立即生效并保存。返回空字符串表示已提交。
+  function submitName(input: string): string {
+    const checked = checkName(input);
+    if (checked.error) return checked.error;
+    const saved = saveName(checked.name);
+    setName({ name: checked.name, warning: saved ? "" : "本地保存失败，昵称仅在本次打开页面期间有效。" });
+    return "";
   }
   const turn = nextSeat(round);
   const phase = round.phase;
@@ -161,19 +170,19 @@ function Single() {
   }, [paused, round, turn, phase, profiles]);
 
   return <>
-    <Table key={replay.id} round={tableView(round, 0)} names={singleNameList} voices={voices} replay={replay} blessing={blessing}
+    <Table key={replay.id} round={tableView(round, 0)} names={names} voices={seatVoices} replay={replay} blessing={blessing}
       move={action => {
         const next = advance(round, 0, action);
         setReplay({ ...replay, steps: [...replay.steps, { view: botView(round, 0), action }] });
         setRound(next);
       }}
-      restart={() => { pause(false); setReplay(newReplay()); setVoices(shuffleVoices()); setBlessing(pickBlessing());
+      restart={() => { pause(false); setReplay(newReplay()); setBlessing(pickBlessing());
         // 一局结束后按胡牌结果换庄；中途重新开局保持当前庄家，这局已经付的杠钱也计入累计。
         const dealer = phase.kind === "结束" ? nextDealer(round) : round.dealer;
         commit(countRound(totals, replay.id, round.scores, dealer));
         setRound(deal(dealer));
       }}
-      single={{ paused, pause, profiles, configure, warning, offline, totals: {
+      single={{ paused, pause, profiles, configure, warning, offline, nickname: { submit: submitName, warning: nameWarning }, totals: {
         base: totalsBySeat(totals), counted: totals.counted === replay.id, warning: totalsWarning,
         clear: () => commit(clearTotals(totals)),
       } }}/>
@@ -195,10 +204,33 @@ type BoardProps = {
     paused: boolean; pause: (value: boolean) => void;
     profiles: Opponents; warning: string; offline: string;
     configure: (s: typeof opponents[number], p: Profile) => void;
+    // 昵称：submit 返回空字符串表示已提交，否则是错误提示。
+    nickname: { submit: (input: string) => string; warning: string };
     // 累计积分：base 是各座位已计入的累计，counted 表示本局是否已计入（已计入时不再加本局得失）。
     totals: { base: number[]; counted: boolean; warning: string; clear: () => void };
   };
 };
+
+// 单机暂停菜单里的昵称输入：失焦或回车时提交（修剪后的值）；无效时保留输入并提示。
+function NicknameField({ name, submit, warning }: { name: string; submit: (input: string) => string; warning: string }) {
+  const [draft, setDraft] = useState(name);
+  const [error, setError] = useState("");
+  function commit() {
+    // 没改动时不重复保存（例如直接关暂停菜单时触发的失焦），但仍把输入整理成修剪后的值。
+    if (draft.trim() === name) return setDraft(name);
+    const message = submit(draft);
+    setError(message);
+    if (!message) setDraft(draft.trim() || defaultName);
+  }
+  return <>
+    <form className="nickname" onSubmit={e => { e.preventDefault(); commit(); }}>
+      <label>你的昵称 <input value={draft} maxLength={8} autoComplete="off" placeholder="1～8 字"
+        onChange={e => { setDraft(e.currentTarget.value); setError(""); }} onBlur={commit}/></label>
+      <button hidden type="submit">保存</button>
+    </form>
+    {(error || warning) && <p role="alert">{error || warning}</p>}
+  </>;
+}
 
 function LookDialog({ close }: { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -403,7 +435,9 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
     move(action);
     select(undefined);
   }
-  const status = statusText(phase, me, names, actions.length > 0, canDiscard);
+  // 状态栏里自己的座位始终显示「你」，不显示昵称。
+  const statusNames = names.map((n, s) => s === me ? "你" : n);
+  const status = statusText(phase, me, statusNames, actions.length > 0, canDiscard);
   const buttons = actions.filter(a => a.kind !== "出牌");
   const chis = buttons.filter(a => a.kind === "吃");
   const tilesOf = (action: Action) => actionTiles(action, round).map((t, j) =>
@@ -431,8 +465,8 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
       {lost && <p key={lost.id} className="claim-lost" role="status">{lost.text}</p>}
       {seats.map(s => <div key={s} className={`seat s${(s - me + 4) % 4}`}>
         <div className={turn === s ? "badge active" : "badge"}>
-          {/* 名牌只放名字（电脑带难度）和分数，不显示风位；庄家是贴在右上角的小印章。 */}
-          <span>{s === me ? "你" : playerName(s)}</span> <em>{score(totalOf(s))}</em>
+          {/* 名牌只放名字（电脑带难度）和分数，不显示风位；庄家是贴在右上角的小印章。单机显示昵称，联机自己的名牌仍显示「你」。 */}
+          <span>{s === me && !single ? "你" : playerName(s)}</span> <em>{score(totalOf(s))}</em>
           {s === dealer && <i className="dealer" title="庄家">庄</i>}
         </div>
         <div className="rack">
@@ -506,6 +540,7 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
           <History current={replay?.id === saved ? saved : undefined}/>
         </> : single && <>
           <h2>已暂停 · 对手设置</h2>
+          <NicknameField name={names[0]} submit={single.nickname.submit} warning={single.nickname.warning}/>
           <div className="profiles">
             <span>座位</span><span>难度</span><span>牌风</span>
             {opponents.map(s => <div className="profile" key={s}>

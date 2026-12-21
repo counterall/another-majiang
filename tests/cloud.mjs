@@ -58,6 +58,8 @@ try {
   await host.getByText("建房口令错误。").waitFor();
   await create(host);
   await host.getByText("雀友 · 云端房间").waitFor();
+  assert.deepEqual((await host.locator(".place span").allTextContents()).map(t => t.trim()),
+    ["东 · 房主 （你）", "南 · 阿花", "西 · 叶师傅", "北 · 雷当"], "云端房间显示新电脑名，房主仍叫房主");
   const invite = await inviteOf(host);
   assert.match(invite, /\?room=[a-f0-9]{8}#[a-f0-9]{32}$/);
   // 地址栏换成邀请链接（刷新后仍回到本房间），口令不留在页面上。
@@ -86,6 +88,14 @@ try {
   // 客人（手机横屏）凭邀请链接加入，房主同意。
   const guest = await open({ viewport: { width: 844, height: 390 }, hasTouch: true });
   await guest.goto(invite);
+  await guest.getByPlaceholder("输入昵称").waitFor();
+  assert.equal(await guest.getByPlaceholder("输入昵称").inputValue(), "", "没有保存昵称时留空");
+  await guest.evaluate(() => localStorage.setItem("queyou.name.v1", "你"));
+  await guest.reload();
+  assert.equal(await guest.getByPlaceholder("输入昵称").inputValue(), "", "单机昵称为「你」时留空");
+  await guest.evaluate(() => localStorage.setItem("queyou.name.v1", "小明"));
+  await guest.reload();
+  assert.equal(await guest.getByPlaceholder("输入昵称").inputValue(), "小明", "云端加入表单预填单机昵称");
   await guest.getByPlaceholder("输入昵称").fill("来客");
   await guest.getByText("申请加入").tap();
   await guest.getByText("等待房主确认…").waitFor();
@@ -126,6 +136,16 @@ try {
   await host.getByRole("button", { name: /^打出/ }).click();
   await host.waitForFunction(() => document.querySelectorAll("footer button").length === 13);
   assert.ok(await fits(guest), "客人牌桌不应溢出");
+  // 云端联机同样：自己的名牌显示「你」，电脑用新默认名，房主仍叫「房主」。
+  const badgeName = (page, seat) => page.locator(`.${seat} .badge > span`).evaluate(span => span.firstChild.textContent);
+  assert.equal(await badgeName(host, "s0"), "你");
+  assert.equal(await badgeName(guest, "s0"), "你");
+  assert.equal(await badgeName(host, "s1"), "来客");
+  assert.equal(await badgeName(host, "s2"), "叶师傅");
+  assert.equal(await badgeName(host, "s3"), "雷当");
+  assert.equal(await badgeName(guest, "s1"), "叶师傅");
+  assert.equal(await badgeName(guest, "s2"), "雷当");
+  assert.equal(await badgeName(guest, "s3"), "房主");
 
   // 解散房间：要确认，所有人收到提示。
   await other.getByRole("button", { name: "解散房间" }).click();
