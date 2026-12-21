@@ -141,6 +141,7 @@ async function protocol() {
     await until(() => guest.state.table.phase.kind === "出牌" && guest.state.revision === revision + 1, "吃未成立");
     assert.equal(guest.state.table.phase.seat, 0);
     await notices(host, () => host.emit("move", revision, 0), []);
+    // 吃后轮到房主出牌，revision + 1 的 0 号动作对房主是合法出牌，所以改由客人验证。
     await notices(guest, () => { guest.emit("move", revision + 5, 0); guest.emit("move", revision + 1, 0); },
       ["对局暂停或操作已过期。", "当前不能执行此操作。"]);
     // 客人掉线：按座位编号报告，而不是同名的 2 号电脑。

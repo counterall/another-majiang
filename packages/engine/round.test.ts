@@ -130,8 +130,7 @@ test("从发牌到流局，逐轮摸打并保留全部 136 张牌", () => {
     play(r, seat, { kind: "出牌", tile: r.hands[seat][13] });
     // 按优先级依次询问：优先的人过了，后面的人才有选项。
     while (r.phase.kind === "响应") {
-      const s = ([0, 1, 2, 3] as const).find(s => legalActions(r, s).length);
-      if (s === undefined) break;
+      const s = ([0, 1, 2, 3] as const).find(s => legalActions(r, s).length)!;
       play(r, s, { kind: "过" });
     }
   }

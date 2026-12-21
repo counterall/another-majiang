@@ -91,6 +91,8 @@ function replies(r: Round, w: Window, seat: Seat): Reply[] {
   const own = options(r, w, seat);
   if (!own.length) return own;
   const mine = highest(own);
+  // 能胡的座位没有人比它更优先，不必再算他家选项（resolve 每次检查四家，保持轻量）。
+  if (mine === 3) return own;
   for (const s of seats) {
     if (s === seat || s === w.seat) continue;
     const answered = w.replies[s];
