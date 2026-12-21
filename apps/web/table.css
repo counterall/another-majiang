@@ -139,6 +139,8 @@ button:disabled { cursor: default }
 /* 字号改动时同步 immersive.css 中提示区的 --badge-room。 */
 .badge { position: relative; background: color-mix(in srgb, var(--panel-2) 70%, transparent); border: 1px solid #ffffff40; border-radius: 2em; padding: .2em .8em; font-size: clamp(12px, 2.6cqh, 17px) }
 .badge .bot-level { color: var(--accent); font-size: .9em }
+/* 单机累计分前的金元宝（名牌和结算框）：按 em 跟字号缩放，与数字之间留一点空。 */
+.ingot { display: inline-block; width: 1.3em; height: .87em; margin-right: .15em; vertical-align: -.08em }
 /* 庄家：贴在名牌右上角的小印章（两种牌桌相同）。 */
 .dealer {
   position: absolute; top: -.55em; right: -.5em; padding: .1em .22em; border-radius: .25em;
@@ -382,6 +384,8 @@ article .reveal .face.pick { margin-left: .3em }
   .rack { flex-wrap: wrap; --w: calc(2.5 * var(--vw)) }
   .river { --w: calc(4.1 * var(--vw)) }
   .badge { white-space: nowrap }
+  /* 左右两家座位窄：名字和分数（含元宝图标）分两行，名牌不压中间的状态框、不出屏幕。 */
+  .s1 .badge, .s3 .badge { display: grid; justify-items: center; border-radius: .8em }
   footer { gap: 1px }
 }
 @media (prefers-reduced-motion: reduce) {

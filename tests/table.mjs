@@ -302,19 +302,37 @@ const installPops = () => {
     }
   }).observe(document, { childList: true, subtree: true });
 };
-// 单机结算行「本局 +3 · 累计 +12」：按座位返回 [本局, 累计]；名牌显示累计。
+// 单机结算行「本局 +3 · 累计 103」：按座位返回 [本局, 累计]；名牌显示累计。累计是余额，不带「+」，前面是元宝图标。
 async function settlementTotals(page) {
+  await checkIngots(page, "article p b");
   return (await page.locator("article p b").allTextContents()).map(text => {
-    const m = text.match(/^本局 ([+-]?\d+) · 累计 ([+-]?\d+)$/);
+    const m = text.match(/^本局 ([+-]?\d+) · 累计 (-?\d+)$/);
     assert.ok(m, `结算行格式：${text}`);
     return [Number(m[1]), Number(m[2])];
   });
 }
-const badgeTotals = async page => (await page.locator(".badge em").allTextContents()).map(Number);
+// 单机名牌和结算行的累计分前各有一个元宝图标：纯装饰（aria-hidden、没有 title 和文字），尺寸跟字号缩放，紧挨在数字前面。
+async function checkIngots(page, selector) {
+  const ingots = await page.locator(selector).evaluateAll(els => els.map(el => {
+    const svg = el.querySelector("svg.ingot");
+    if (!svg) return null;
+    const fontSize = parseFloat(getComputedStyle(el).fontSize), { width, height } = svg.getBoundingClientRect();
+    return { count: el.querySelectorAll("svg.ingot").length, hidden: svg.getAttribute("aria-hidden"), title: !!svg.querySelector("title"),
+      text: svg.textContent, beforeNumber: /^-?\d+$/.test(svg.nextSibling?.textContent ?? ""),
+      scaled: Math.abs(Math.max(width, height) / fontSize - 1.3) < .05 };
+  }));
+  assert.ok(ingots.length > 0 && ingots.every(i => i && i.count === 1 && i.hidden === "true" && !i.title && i.text === "" && i.beforeNumber && i.scaled),
+    `${selector} 的累计分前应有一个元宝图标：${JSON.stringify(ingots)}`);
+}
+const badgeTotals = async page => {
+  await checkIngots(page, ".badge em");
+  return (await page.locator(".badge em").allTextContents()).map(Number);
+};
 const storedTotals = async page => JSON.parse(await page.evaluate(() => localStorage.getItem("queyou.totals.v2")));
 // 名牌里的名字和分数都落在名牌框内、名字没有被截断，名牌不超出布局宽度（触屏竖拿时换回布局坐标）。
 // 文字宽于 span 说明名字被裁掉（3D 名牌曾限宽 5em 加省略号；被裁的 span 外框仍在名牌框内，只比外框抓不到）。
 // clear：名牌互不重叠，自己的名牌（.s0）不压提示区的内容区（nav 去掉左右内边距）。
+// offCenter：二维名牌不压中间的状态框（.center）。
 const badgeFits = page => page.evaluate(() => {
   const root = document.getElementById("root");
   const transform = getComputedStyle(root).transform;
@@ -344,13 +362,15 @@ const badgeFits = page => page.evaluate(() => {
       fits: span.l >= box.l - .5 && em.r <= box.r + .5 && span.t >= box.t - .5 && em.b <= box.b + .5 &&
         text.r - text.l <= span.r - span.l + .05 && box.l >= -.5 && box.r <= root.offsetWidth + .5 };
   });
-  return badges.map((badge, i) => ({ ...badge,
+  // 二维牌桌：名牌不压中间的状态框（.center，3D 没有）。
+  const center = document.querySelector(".center");
+  return badges.map((badge, i) => ({ ...badge, offCenter: !center || apart(badge.box, layout(center)),
     clear: badges.every((other, j) => i === j || apart(badge.box, other.box)) && (!badge.mine || apart(badge.box, navContent)) }));
 });
-// 第一局结束：累计等于本局得失（零和），名牌与 localStorage 一致，下一局庄家已保存。
+// 第一局结束：累计等于 100 + 本局得失（本局零和），名牌与 localStorage 一致，下一局庄家已保存。
 async function checkFirstTotals(page, dealer) {
   const rows = await settlementTotals(page);
-  assert.deepEqual(rows.map(([, total]) => total), rows.map(([round]) => round), "第一局的累计应等于本局得失");
+  assert.deepEqual(rows.map(([, total]) => total), rows.map(([round]) => 100 + round), "第一局的累计应等于 100 + 本局得失");
   assert.equal(rows.reduce((sum, [round]) => sum + round, 0), 0, "本局得失零和");
   assert.deepEqual(await badgeTotals(page), rows.map(([, total]) => total), "名牌应显示累计");
   const stored = await storedTotals(page);
@@ -701,14 +721,14 @@ try {
     await page.locator(".game-row").waitFor();
     assert.equal(await page.locator(".game-row").count(), 1);
     await press(page.getByRole("dialog", { name: "战绩与复盘" }).getByRole("button", { name: "关闭" }));
-    // 积分清零要点两次；庄家不变。
-    await press(page.getByRole("button", { name: "积分清零" }));
-    assert.deepEqual(await badgeTotals(page), midTotals, "点一次只变成确认，不清零");
-    await press(page.getByRole("button", { name: "确认清零" }));
-    assert.deepEqual(await badgeTotals(page), [0, 0, 0, 0]);
-    assert.deepEqual(Object.values((await storedTotals(page)).scores), [0, 0, 0, 0]);
-    assert.equal((await storedTotals(page)).dealer, kept ? 0 : 1, "清零时庄家不变");
-    assert.ok(await page.getByRole("button", { name: "积分清零" }).isVisible());
+    // 积分重置要点两次；庄家不变。
+    await press(page.getByRole("button", { name: "积分重置" }));
+    assert.deepEqual(await badgeTotals(page), midTotals, "点一次只变成确认，不重置");
+    await press(page.getByRole("button", { name: "确认重置" }));
+    assert.deepEqual(await badgeTotals(page), [100, 100, 100, 100]);
+    assert.deepEqual(Object.values((await storedTotals(page)).scores), [100, 100, 100, 100]);
+    assert.equal((await storedTotals(page)).dealer, kept ? 0 : 1, "重置时庄家不变");
+    assert.ok(await page.getByRole("button", { name: "积分重置" }).isVisible());
     // 宽数字和 8 字昵称也不产生滚动溢出；3D 名牌完整显示 8 字昵称，不压提示区。
     await page.evaluate(() => {
       localStorage.setItem("queyou.totals.v2",
@@ -717,7 +737,7 @@ try {
     });
     await page.reload();
     await hand.first().waitFor();
-    assert.deepEqual(await page.locator(".badge em").allTextContents(), ["+128", "-128", "+1024", "-1024"]);
+    assert.deepEqual(await page.locator(".badge em").allTextContents(), ["128", "-128", "1024", "-1024"]);
     assert.ok(await page.evaluate(fits), "宽的累计分不应产生滚动溢出");
     const wideBadges = await badgeFits(page);
     assert.deepEqual(wideBadges.map(badge => badge.name), ["一二三四五六七八", "阿花·大师", "叶师傅·困难", "雷当·普通"]);
@@ -868,7 +888,7 @@ try {
       assert.ok(revealed.includes(nickname), `亮牌行应显示昵称：${revealed}`);
     }
     assert.ok(await page.evaluate(fits));
-    // 二维牌桌：积分清零两步生效；战绩按当时的昵称保存；宽数字不溢出；保存的数据无效时回到 0 并提示。
+    // 二维牌桌：积分重置两步生效；战绩按当时的昵称保存；宽数字不溢出；保存的数据无效时回到 100 并提示。
     await page.getByText("再来一局").click();
     await page.getByRole("button", { name: /对手设置/ }).click();
     await page.getByText("战绩与复盘").click();
@@ -876,28 +896,28 @@ try {
     await savedHistory.locator(".game-row").first().click();
     await savedHistory.getByText(nickname).waitFor();
     await savedHistory.getByRole("button", { name: "关闭" }).click();
-    await page.getByRole("button", { name: "积分清零" }).click();
-    await page.getByRole("button", { name: "确认清零" }).click();
-    assert.deepEqual(await badgeTotals(page), [0, 0, 0, 0]);
+    await page.getByRole("button", { name: "积分重置" }).click();
+    await page.getByRole("button", { name: "确认重置" }).click();
+    assert.deepEqual(await badgeTotals(page), [100, 100, 100, 100]);
     await page.getByText("继续游戏").click();
     await page.evaluate(() => localStorage.setItem("queyou.totals.v2",
       JSON.stringify({ scores: { 你: 128, 阿花: -128, 叶师傅: 1024, 雷当: -1024 }, dealer: 3, counted: "" })));
     await page.reload();
     await hand.first().waitFor();
-    assert.deepEqual(await page.locator(".badge em").allTextContents(), ["+128", "-128", "+1024", "-1024"]);
+    assert.deepEqual(await page.locator(".badge em").allTextContents(), ["128", "-128", "1024", "-1024"]);
     assert.equal(await page.locator(".s3 .dealer").count(), 1, "按保存的庄家开局");
     assert.deepEqual(await page.locator(".badge > span").evaluateAll(spans => spans.map(s => s.firstChild.textContent)),
       [nickname, "阿花", "叶师傅", "雷当"], "刷新后昵称与电脑名仍在");
     assert.ok(await page.evaluate(fits), "宽的累计分不应产生滚动溢出");
     // 8 字昵称 + 宽分数都落在二维名牌框内，名牌不超出布局宽度。
     const badges = await badgeFits(page);
-    assert.ok(badges.every(badge => badge.fits), `名牌里的昵称与分数不应溢出：${JSON.stringify(badges)}`);
+    assert.ok(badges.every(badge => badge.fits && badge.offCenter), `名牌里的昵称与分数不应溢出，也不压中间的状态框：${JSON.stringify(badges)}`);
     await page.evaluate(() => localStorage.setItem("queyou.totals.v2", '{"scores":{"你":1.5}}'));
     await page.reload();
     await hand.first().waitFor();
-    assert.deepEqual(await badgeTotals(page), [0, 0, 0, 0]);
+    assert.deepEqual(await badgeTotals(page), [100, 100, 100, 100]);
     await page.getByRole("button", { name: /对手设置/ }).click();
-    await page.getByText("不能读取累计积分，已从 0 开始。").waitFor();
+    await page.getByText("不能读取累计积分，已从 100 开始。").waitFor();
     // 没有 v2 时从旧版 v1 按名字迁移并写入 v2，旧版 v1 保留不动。
     await page.evaluate(() => {
       localStorage.removeItem("queyou.totals.v2");

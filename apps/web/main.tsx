@@ -30,6 +30,14 @@ applyLook(getLook());
 
 const singleHumans = [true, false, false, false];
 const score = (n: number) => n > 0 ? `+${n}` : n;
+// 单机累计分前的金元宝：纯装饰（aria-hidden，不含 title 和任何文字），尺寸按 em 跟字号缩放（table.css 的 .ingot）。
+const Ingot = () => <svg className="ingot" viewBox="0 0 24 16" aria-hidden="true">
+  <ellipse cx="12" cy="7" rx="5.6" ry="5" fill="#f7d256" stroke="#8a5a00" strokeWidth=".8"/>
+  <ellipse cx="10.2" cy="5" rx="1.6" ry="1.1" fill="#fff6c8"/>
+  <path d="M1 5.6Q3.2 4.6 5.6 7.4Q12 10.4 18.4 7.4Q20.8 4.6 23 5.6Q22.4 14.6 12 14.6Q1.6 14.6 1 5.6Z"
+    fill="#e3a91c" stroke="#8a5a00" strokeWidth=".8" strokeLinejoin="round"/>
+  <path d="M4.2 10.4Q12 13.6 19.8 10.4" fill="none" stroke="#fde58a" strokeWidth=".9" strokeLinecap="round"/>
+</svg>;
 const deal = (dealer: Seat = 0) => startRound(Math.random, dealer);
 const storageKey = "queyou.opponents.v1";
 const newReplay = (): Replay => ({ id: crypto.getRandomValues(new Uint32Array(4)).join("-"), steps: [] });
@@ -295,7 +303,7 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
   const [saved, setSaved] = useState("");
   // 单机名牌显示「累计 + 本局目前得失」（杠钱局中结算，会实时变化）；联机只显示本局得失。
   const totalOf = (s: Seat) => single ? single.totals.base[s] + (single.totals.counted ? 0 : round.scores[s]) : round.scores[s];
-  // 「积分清零」要点两次：第一次变成「确认清零」。
+  // 「积分重置」要点两次：第一次变成「确认重置」。
   const [clearing, setClearing] = useState(false);
   if (clearing && !paused) setClearing(false);
   useEffect(() => {
@@ -465,8 +473,9 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
       {lost && <p key={lost.id} className="claim-lost" role="status">{lost.text}</p>}
       {seats.map(s => <div key={s} className={`seat s${(s - me + 4) % 4}`}>
         <div className={turn === s ? "badge active" : "badge"}>
-          {/* 名牌只放名字（电脑带难度）和分数，不显示风位；庄家是贴在右上角的小印章。单机显示昵称，联机自己的名牌仍显示「你」。 */}
-          <span>{s === me && !single ? "你" : playerName(s)}</span> <em>{score(totalOf(s))}</em>
+          {/* 名牌只放名字（电脑带难度）和分数，不显示风位；庄家是贴在右上角的小印章。单机显示昵称，联机自己的名牌仍显示「你」。
+              单机分数是累计余额（元宝图标 + 不带「+」的数字），联机是本局得失（带正负号）。 */}
+          <span>{s === me && !single ? "你" : playerName(s)}</span> <em>{single ? <><Ingot/>{totalOf(s)}</> : score(totalOf(s))}</em>
           {s === dealer && <i className="dealer" title="庄家">庄</i>}
         </div>
         <div className="rack">
@@ -533,8 +542,9 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
             <Face tile={w.tile} className="pick"/>
           </div>)}
           {/* 每个 p 里只有一个 b：E2E 按 article p b 计数。 */}
+          {/* 单机「本局」带正负号，「累计」是余额，前面放元宝图标（没有文字，textContent 仍是「本局 +3 · 累计 103」）。 */}
           {seats.map(s => <p key={s}>{winds[s]} · {playerName(s)} <b>{single ?
-            `本局 ${score(round.scores[s])} · 累计 ${score(totalOf(s))}` : `${score(round.scores[s])} 分`}</b></p>)}
+            <>本局 {score(round.scores[s])} · 累计 <Ingot/>{totalOf(s)}</> : `${score(round.scores[s])} 分`}</b></p>)}
           {single?.totals.warning && <p role="alert">{single.totals.warning}</p>}
           {saved === "失败" && <p role="alert">战绩保存失败，请检查本地存储空间。</p>}
           <History current={replay?.id === saved ? saved : undefined}/>
@@ -563,7 +573,7 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
           <History/>
           {cloudUrl && <button onClick={() => location.assign(`${import.meta.env.BASE_URL}?cloud`)}>云端联机</button>}
           <button onClick={() => { if (clearing) single.totals.clear(); setClearing(!clearing); }}>
-            {clearing ? "确认清零" : "积分清零"}
+            {clearing ? "确认重置" : "积分重置"}
           </button>
           <button onClick={() => single.pause(false)}>继续游戏</button>
         </>}

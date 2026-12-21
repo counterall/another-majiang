@@ -890,6 +890,11 @@ try {
   assert.equal(await badgeName(guest, "s1"), "叶师傅");
   assert.equal(await badgeName(guest, "s2"), "雷当");
   assert.equal(await badgeName(guest, "s3"), "房主");
+  // 联机名牌显示本局得失（带正负号），不加单机累计分的元宝图标。
+  for (const page of [host, guest]) {
+    assert.equal(await page.locator(".ingot").count(), 0, "联机不显示元宝图标");
+    for (const text of await page.locator(".badge em").allTextContents()) assert.match(text, /^(0|[+-]\d+)$/);
+  }
   await guest.goto("about:blank");
   await host.getByText("对局暂停").waitFor();
   assert.equal(await host.locator("footer").count(), 0);
