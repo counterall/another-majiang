@@ -416,8 +416,8 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
     osc.stop(time + .09);
   }, [clicks, sound, ctx]);
 
-  // 自己提交的吃、碰、明杠：窗口关闭后检查是否被更高优先级抢走。响应按优先级依次询问后，
-  // 吃碰杠只会输给并列时的胡（一局结束，不提示），这里作为保险保留。
+  // 自己提交的吃、碰、明杠：窗口关闭后检查是否被更高优先级抢走。能胡又能吃的人按胡的优先级
+  // 先被问到，选吃后仍可能被之后才问到的碰/杠抢走。
   const claim = useRef<{ window: TableView; kind: Action["kind"] }>(undefined);
   const [lost, setLost] = useState<{ text: string; id: number }>();
   useEffect(() => {

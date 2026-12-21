@@ -89,6 +89,70 @@ test("自己能胡能碰、对方能胡：同时询问，对方胡后列表不�
   assert.deepEqual(r.phase, { kind: "结束", result: "点炮", payer: 0, winners: [1], tile: "五万" });
 });
 
+test("明杠与吃：吃要等能杠的人先回答，杠了吃方没有选项", () => {
+  const hands = (): Tile[][] => [["五万"], ["三万", "四万"], ["五万", "五万", "五万", "东"], []];
+  const r = fixture(hands());
+  play(r, 0, { kind: "出牌", tile: "五万" });
+  assert.deepEqual(legalActions(r, 1), []);
+  assert.deepEqual(legalActions(r, 2), [{ kind: "碰" }, { kind: "明杠" }, { kind: "过" }]);
+  play(r, 2, { kind: "明杠" });
+  assert.deepEqual(r.hands[1], ["三万", "四万"]);
+  assert.equal(r.melds[2][0].kind, "明杠");
+  assert.deepEqual(r.phase, { kind: "出牌", seat: 2, source: "杠后" });
+  const passed = fixture(hands());
+  play(passed, 0, { kind: "出牌", tile: "五万" });
+  play(passed, 2, { kind: "过" });
+  assert.deepEqual(legalActions(passed, 1), chi);
+});
+
+test("能胡也能吃的下家先被询问；选吃后碰家才被询问，碰压过吃", () => {
+  const hands = (): Tile[][] => [["五万"], [...waiting], ["五万", "五万", "东"], []];
+  const r = fixture(hands());
+  play(r, 0, { kind: "出牌", tile: "五万" });
+  assert.deepEqual(legalActions(r, 1), winOrChi);
+  assert.deepEqual(legalActions(r, 2), []);
+  play(r, 1, { kind: "吃", tile: "三万" });
+  assert.equal(r.phase.kind, "响应");
+  assert.deepEqual(legalActions(r, 2), [{ kind: "碰" }, { kind: "过" }]);
+  const passed = structuredClone(r);
+  play(r, 2, { kind: "碰" });
+  assert.deepEqual(r.melds[1], []);
+  assert.equal(r.melds[2][0].kind, "碰");
+  play(passed, 2, { kind: "过" });
+  assert.equal(passed.melds[1][0].kind, "吃");
+  // 能胡的下家选过：碰家照常被询问。
+  const declined = fixture(hands());
+  play(declined, 0, { kind: "出牌", tile: "五万" });
+  play(declined, 1, { kind: "过" });
+  assert.deepEqual(legalActions(declined, 2), [{ kind: "碰" }, { kind: "过" }]);
+});
+
+test("列表给出后在本座位回答前不变：两家胡依次回答时碰家一直没有选项", () => {
+  const r = fixture([["五万"], [...waiting], ["五万", "五万", "东"], [...waiting]]);
+  play(r, 0, { kind: "出牌", tile: "五万" });
+  assert.deepEqual(legalActions(r, 1), winOrChi);
+  assert.deepEqual(legalActions(r, 3), [{ kind: "胡" }, { kind: "过" }]);
+  assert.deepEqual(legalActions(r, 2), []);
+  play(r, 3, { kind: "过" });
+  assert.deepEqual(legalActions(r, 1), winOrChi);
+  assert.deepEqual(legalActions(r, 2), []);
+  play(r, 1, { kind: "过" });
+  assert.deepEqual(legalActions(r, 2), [{ kind: "碰" }, { kind: "过" }]);
+  play(r, 2, { kind: "碰" });
+  assert.equal(r.melds[2][0].kind, "碰");
+});
+
+test("牌墙空时最后一张只能胡，没有碰吃，也不因他家胡挡住", () => {
+  const r = fixture([["五万"], ["三万", "四万"], ["五万", "五万", "东"], [...waiting]]);
+  r.wall = [];
+  play(r, 0, { kind: "出牌", tile: "五万" });
+  assert.deepEqual(legalActions(r, 1), []);
+  assert.deepEqual(legalActions(r, 2), []);
+  assert.deepEqual(legalActions(r, 3), [{ kind: "胡" }, { kind: "过" }]);
+  play(r, 3, { kind: "过" });
+  assert.deepEqual(r.phase, { kind: "结束", result: "流局" });
+});
+
 test("补杠被抢保留原碰且不收杠分，无人抢才从牌尾补牌", () => {
   const r = fixture([["五万"], [...waiting], [], []]);
   r.melds[0].push({ kind: "碰", tiles: ["五万", "五万", "五万"] });
