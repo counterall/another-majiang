@@ -121,6 +121,7 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
   `:is(nav, article .reveal) .face`）；共用的 `.face`（牌河、2D 副露、复盘）和 2D 手牌不用它。
   名牌（`.badge`）不显示风位，庄家是 `.badge` 内绝对定位到右上角的 `.dealer` 印章。名牌按内容变宽，名字（含「·难度」、最长 8 字的昵称）
   不截断、不换行；3D 横屏时提示区左右内边距至少让出自己名牌的宽度（`immersive.css` 的 `--badge-room`）。
+  2D 竖屏布局（拉窄的桌面窗口）里左右两家的名牌名字和分数分两行，不压中间的状态框（E2E 的 `offCenter`）。
 - **弹字与胡牌动画（`callPop.ts`、`Pops.tsx`）。** `popCalls` 把吃/碰/杠（含明杠、暗杠、补杠，都显示「杠」）归为
   `kind: "text"`，胡/自摸归为 `kind: "win"`。它们都渲染在 `main` 下铺满的 `.pops` 层（`aria-hidden`、不接收点击、
   裁掉溢出），不在 `.seat` 里：每个元素带 `data-seat`（相对座位 `s0`–`s3`）和 `data-call`（报牌文字）。
