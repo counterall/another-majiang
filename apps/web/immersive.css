@@ -41,7 +41,8 @@ header button svg {
   color: #f0fcff; background: linear-gradient(160deg, color-mix(in srgb, var(--chip-1) 92%, transparent), color-mix(in srgb, var(--chip-2) 92%, transparent));
   border: 1px solid color-mix(in srgb, var(--trim) 45%, transparent); box-shadow: inset 0 1px #fff2, 0 .22em .45em #0007;
 }
-.immersive .badge span { max-width: 5em; white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
+/* 名牌按内容变宽，名字（含「·难度」）完整显示、不换行，不截断。 */
+.immersive .badge span { white-space: nowrap }
 .immersive .badge em { font: bold 1.15em Georgia, serif; color: var(--gold); text-align: center }
 .immersive .badge.active { border-color: var(--metal-1); box-shadow: 0 0 0 1px #dc913a, 0 0 1em #ffbb39a6 }
 /* 3D 画布保持全屏铺满（不给 .scene 加内边距），HUD 逐条加安全区偏移。 */
@@ -58,9 +59,12 @@ header button svg {
 .immersive footer [aria-pressed=true] {
   transform: translateY(calc(-1.6 * var(--vmin))); box-shadow: 0 0 calc(1.6 * var(--vmin)) #ffcb42; outline: calc(.32 * var(--vmin)) solid #ffc961;
 }
+/* 横屏时提示区与自己的名牌（.s0）在同一高度：左右内边距至少让出名牌的位置（左 2% + 8 字昵称加内边距约 10em，
+   em 取 table.css 中 .badge 的字号，改动时两处同步），对称以保持按钮居中。竖屏两者上下错开，--badge-room 为 0。 */
 .immersive nav {
+  --badge-room: calc(2% + 10.5 * clamp(12px, 2.6 * var(--vh), 17px));
   position: absolute; bottom: calc(19.7% + var(--safe-bottom)); width: 100%;
-  padding: 0 calc(13% + var(--safe-right)) 0 calc(13% + var(--safe-left));
+  padding: 0 calc(max(13%, var(--badge-room)) + var(--safe-right)) 0 calc(max(13%, var(--badge-room)) + var(--safe-left));
   font-size: clamp(12px, 2.1 * var(--vmin), 20px); gap: .6em;
 }
 .immersive nav > span {
@@ -96,7 +100,7 @@ header button svg {
   .immersive .s2 { transform: translate(-50%, -50%) }
   .immersive .s0 { bottom: calc(21% + var(--safe-bottom)) }
   .immersive .badge { font-size: clamp(11px, 3 * var(--vw), 17px); column-gap: .32em; padding: .35em }
-  .immersive nav { bottom: calc(15% + var(--safe-bottom)); font-size: clamp(13px, 3.5 * var(--vw), 18px) }
+  .immersive nav { bottom: calc(15% + var(--safe-bottom)); font-size: clamp(13px, 3.5 * var(--vw), 18px); --badge-room: 0px }
 }
 @container app (max-aspect-ratio: 2/3) {
   .immersive { --hand: calc(12.4 * var(--vw)) }
