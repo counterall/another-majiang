@@ -310,7 +310,7 @@ async function settlementTotals(page) {
   });
 }
 const badgeTotals = async page => (await page.locator(".badge em").allTextContents()).map(Number);
-const storedTotals = async page => JSON.parse(await page.evaluate(() => localStorage.getItem("queyou.totals.v1")));
+const storedTotals = async page => JSON.parse(await page.evaluate(() => localStorage.getItem("queyou.totals.v2")));
 // 第一局结束：累计等于本局得失（零和），名牌与 localStorage 一致，下一局庄家已保存。
 async function checkFirstTotals(page, dealer) {
   const rows = await settlementTotals(page);
@@ -318,7 +318,7 @@ async function checkFirstTotals(page, dealer) {
   assert.equal(rows.reduce((sum, [round]) => sum + round, 0), 0, "本局得失零和");
   assert.deepEqual(await badgeTotals(page), rows.map(([, total]) => total), "名牌应显示累计");
   const stored = await storedTotals(page);
-  assert.deepEqual(stored.scores, { 你: rows[0][1], 小林: rows[1][1], 老周: rows[2][1], 阿晴: rows[3][1] });
+  assert.deepEqual(stored.scores, { 你: rows[0][1], 阿花: rows[1][1], 叶师傅: rows[2][1], 雷当: rows[3][1] });
   assert.equal(stored.dealer, dealer, "应保存下一局的庄家");
   return rows.map(([, total]) => total);
 }
@@ -537,8 +537,8 @@ try {
       await page.getByText("单机已可离线使用").waitFor();
       await page.context().setOffline(true);
     }
-    await page.getByLabel("小林难度").selectOption("大师");
-    await page.getByLabel("阿晴牌风").selectOption("均衡");
+    await page.getByLabel("阿花难度").selectOption("大师");
+    await page.getByLabel("雷当牌风").selectOption("均衡");
     await page.reload();
     if (offline) {
       // 断网刷新后霞鹜文楷子集仍可用。
@@ -568,7 +568,7 @@ try {
     await press(settings);
     assert.deepEqual(await page.locator(".profiles select").evaluateAll(items => items.map(item => item.value)),
       ["大师", "速攻", "困难", "防守", "普通", "均衡"]);
-    await page.getByLabel("老周牌风").selectOption("大牌");
+    await page.getByLabel("叶师傅牌风").selectOption("大牌");
     await press(page.getByText("继续游戏"));
     assert.deepEqual(await page.locator(".badge .bot-level").allTextContents(), ["·大师", "·困难", "·普通"]);
     await press(page.locator("nav button").filter({ hasText: "打出" }));
@@ -612,7 +612,7 @@ try {
       assert.equal(lost.events, "none");
       assert.ok(lost.fits, "抢牌提示不应产生滚动溢出");
     }
-    // 你胡牌则连庄，否则（包括流局）由下家小林坐庄。
+    // 你胡牌则连庄，否则（包括流局）由下家阿花坐庄。
     const result = await page.locator("article h2").textContent();
     const winners = result === "流局" ? "" : (await page.locator("article p").first().textContent()).split(" · ").at(-1);
     const kept = winners.includes("你");
@@ -671,8 +671,8 @@ try {
     assert.equal((await storedTotals(page)).dealer, kept ? 0 : 1, "清零时庄家不变");
     assert.ok(await page.getByRole("button", { name: "积分清零" }).isVisible());
     // 宽数字也不产生滚动溢出。
-    await page.evaluate(() => localStorage.setItem("queyou.totals.v1",
-      JSON.stringify({ scores: { 你: 128, 小林: -128, 老周: 1024, 阿晴: -1024 }, dealer: 0, counted: "" })));
+    await page.evaluate(() => localStorage.setItem("queyou.totals.v2",
+      JSON.stringify({ scores: { 你: 128, 阿花: -128, 叶师傅: 1024, 雷当: -1024 }, dealer: 0, counted: "" })));
     await page.reload();
     await hand.first().waitFor();
     assert.deepEqual(await page.locator(".badge em").allTextContents(), ["+128", "-128", "+1024", "-1024"]);
@@ -740,6 +740,23 @@ try {
     assert.match(await page.locator(".rack i").first().evaluate(e => getComputedStyle(e).backgroundImage), /rgb\(58, 58, 62\)/);
     // 战绩弹窗同样单独旋转、居中，不产生滚动溢出。
     await page.getByRole("button", { name: /对手设置/ }).click();
+    // 单机昵称：暂停菜单最上面，修剪后保存，不能与电脑同名，回车/失焦提交，立即生效。
+    const nickname = "一二三四五六七八";
+    const nick = page.getByLabel("你的昵称");
+    await nick.fill(" 小明 ");
+    await nick.press("Enter");
+    assert.equal(await nick.inputValue(), "小明");
+    assert.equal(await page.evaluate(() => localStorage.getItem("queyou.name.v1")), "小明");
+    await nick.fill("阿花");
+    await nick.press("Enter");
+    await page.getByText("昵称已被使用。").waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem("queyou.name.v1")), "小明", "与电脑同名被拒，不保存");
+    // 失焦也提交；8 个字的昵称立即显示在名牌上，暂停菜单不产生滚动溢出。
+    await nick.fill(nickname);
+    await nick.blur();
+    assert.equal(await page.evaluate(() => localStorage.getItem("queyou.name.v1")), nickname);
+    assert.equal(await page.locator(".s0 .badge > span").evaluate(span => span.firstChild.textContent), nickname);
+    assert.ok(await page.evaluate(fits), "有昵称输入的暂停菜单不应产生滚动溢出");
     await page.getByText("战绩与复盘").click();
     const history = page.getByRole("dialog", { name: "战绩与复盘" });
     assert.deepEqual(await history.evaluate(placed), [rotated ? "90deg" : "none", true, true]);
@@ -784,30 +801,57 @@ try {
     assert.ok(pops2.length > 0, "二维牌桌固定种子应出现弹字");
     checkPops(pops2, "二维");
     const winners2 = await winnersOf(page);
-    if (winners2.some(name => name !== "你")) assert.ok(pops2.some(pop => pop.kind === "win"), "别人胡牌时应在胡牌者手牌中间放烟花彩带");
+    if (winners2.some(name => name !== nickname)) assert.ok(pops2.some(pop => pop.kind === "win"), "别人胡牌时应在胡牌者手牌中间放烟花彩带");
     else assert.ok(!pops2.some(pop => pop.kind === "win"), "只有自己胡或流局时不放烟花");
-    await checkFirstTotals(page, winners2.includes("你") ? 0 : 1);
+    await checkFirstTotals(page, winners2.includes(nickname) ? 0 : 1);
+    // 结算里的胡牌行、各家得分行和亮牌行都用昵称。
+    const settleTexts = await page.locator("article p").allTextContents();
+    assert.ok(settleTexts.some(text => text.startsWith(`东 · ${nickname} `)), `得分行应显示昵称：${settleTexts}`);
+    if (winners2.includes(nickname)) {
+      if (winners2.length === 1) assert.equal(await page.locator("article p").first().textContent(), `${nickname}胡牌`);
+      const revealed = await page.locator("article .reveal > span:first-child").allTextContents();
+      assert.ok(revealed.includes(nickname), `亮牌行应显示昵称：${revealed}`);
+    }
     assert.ok(await page.evaluate(fits));
-    // 二维牌桌：积分清零两步生效；宽数字不溢出；保存的数据无效时回到 0 并提示。
+    // 二维牌桌：积分清零两步生效；战绩按当时的昵称保存；宽数字不溢出；保存的数据无效时回到 0 并提示。
     await page.getByText("再来一局").click();
     await page.getByRole("button", { name: /对手设置/ }).click();
+    await page.getByText("战绩与复盘").click();
+    const savedHistory = page.getByRole("dialog", { name: "战绩与复盘" });
+    await savedHistory.locator(".game-row").first().click();
+    await savedHistory.getByText(nickname).waitFor();
+    await savedHistory.getByRole("button", { name: "关闭" }).click();
     await page.getByRole("button", { name: "积分清零" }).click();
     await page.getByRole("button", { name: "确认清零" }).click();
     assert.deepEqual(await badgeTotals(page), [0, 0, 0, 0]);
     await page.getByText("继续游戏").click();
-    await page.evaluate(() => localStorage.setItem("queyou.totals.v1",
-      JSON.stringify({ scores: { 你: 128, 小林: -128, 老周: 1024, 阿晴: -1024 }, dealer: 3, counted: "" })));
+    await page.evaluate(() => localStorage.setItem("queyou.totals.v2",
+      JSON.stringify({ scores: { 你: 128, 阿花: -128, 叶师傅: 1024, 雷当: -1024 }, dealer: 3, counted: "" })));
     await page.reload();
     await hand.first().waitFor();
     assert.deepEqual(await page.locator(".badge em").allTextContents(), ["+128", "-128", "+1024", "-1024"]);
     assert.equal(await page.locator(".s3 .dealer").count(), 1, "按保存的庄家开局");
+    assert.deepEqual(await page.locator(".badge > span").evaluateAll(spans => spans.map(s => s.firstChild.textContent)),
+      [nickname, "阿花", "叶师傅", "雷当"], "刷新后昵称与电脑名仍在");
     assert.ok(await page.evaluate(fits), "宽的累计分不应产生滚动溢出");
-    await page.evaluate(() => localStorage.setItem("queyou.totals.v1", '{"scores":{"你":1.5}}'));
+    await page.evaluate(() => localStorage.setItem("queyou.totals.v2", '{"scores":{"你":1.5}}'));
     await page.reload();
     await hand.first().waitFor();
     assert.deepEqual(await badgeTotals(page), [0, 0, 0, 0]);
     await page.getByRole("button", { name: /对手设置/ }).click();
     await page.getByText("不能读取累计积分，已从 0 开始。").waitFor();
+    // 没有 v2 时从旧版 v1 按名字迁移并写入 v2，旧版 v1 保留不动。
+    await page.evaluate(() => {
+      localStorage.removeItem("queyou.totals.v2");
+      localStorage.setItem("queyou.totals.v1",
+        JSON.stringify({ scores: { 你: 5, 小林: -1, 老周: -2, 阿晴: -2 }, dealer: 1, counted: "" }));
+    });
+    await page.reload();
+    await hand.first().waitFor();
+    assert.deepEqual(await badgeTotals(page), [5, -1, -2, -2]);
+    assert.equal(await page.locator(".s1 .dealer").count(), 1, "迁移时保留保存的庄家");
+    assert.deepEqual(Object.keys((await storedTotals(page)).scores), ["你", "阿花", "叶师傅", "雷当"]);
+    assert.notEqual(await page.evaluate(() => localStorage.getItem("queyou.totals.v1")), null, "旧版 v1 保留不动");
     assert.deepEqual(errors, []);
     console.log(`${width}×${height} ${touch ? "触屏" : "鼠标"}二维牌桌：外观与吉祥话通过`);
     await page.close();

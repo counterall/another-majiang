@@ -9,7 +9,7 @@ import { defaults } from "../packages/lan/protocol.ts";
 
 // 用预先写好的 table.json 开服，直接以 Socket.IO 校验服务器对命令的处理。
 async function table(round, dealer, players = [
-  { key: "a".repeat(48), name: "房主" }, { key: "b".repeat(48), name: "老周" }, null, null,
+  { key: "a".repeat(48), name: "房主" }, { key: "b".repeat(48), name: "叶师傅" }, null, null,
 ]) {
   const directory = mkdtempSync("dist-lan-test-");
   writeFileSync(`${directory}/table.json`, JSON.stringify({
@@ -108,7 +108,7 @@ async function notices(socket, emit, expected) {
 }
 
 async function protocol() {
-  // 3 号座位打出五万：房主（下家）可吃，客人「老周」（与 2 号座位电脑同名）可碰，电脑无可选操作。
+  // 3 号座位打出五万：房主（下家）可吃，客人「叶师傅」（与 2 号座位电脑同名）可碰，电脑无可选操作。
   const round = startRound(() => .5, 2);
   round.hands = [["三万", "四万", "九条"], ["五万", "五万", "东"], ["一筒"], ["二筒"]];
   round.phase = { kind: "响应", seat: 3, tile: "五万", source: "出牌", replies: {} };
@@ -117,7 +117,7 @@ async function protocol() {
     const host = t.client("a".repeat(48), true);
     const guest = t.client("b".repeat(48), false);
     await until(() => host.state?.table && guest.state?.table && !host.state.missing.length, "未进入对局");
-    assert.deepEqual(host.state.names.slice(1, 3), ["老周", "老周"]);
+    assert.deepEqual(host.state.names.slice(1, 3), ["叶师傅", "叶师傅"]);
     const revision = guest.state.revision;
     const index = (socket, kind) => socket.state.table.actions.findIndex(a => a.kind === kind);
     // 同一窗口内重复应答静默忽略。
@@ -144,7 +144,7 @@ async function protocol() {
     host.emit("release", 1);
     await until(() => !host.state.humans[1], "未改由电脑接替");
     assert.deepEqual(host.state.missing, []);
-    assert.equal(host.state.names[1], "小林");
+    assert.equal(host.state.names[1], "阿花");
     assert.ok(host.state.table);
     // 放弃本局：回到房间，庄家不变；之后无局可放弃。
     host.emit("abandon");
@@ -169,7 +169,7 @@ async function protocol() {
   }
 }
 
-// 结算亮牌：3 号座位打出五万，客人「老周」（1 号座位）听二万/五万点炮胡；房主和电脑都不能响应。
+// 结算亮牌：3 号座位打出五万，客人「叶师傅」（1 号座位）听二万/五万点炮胡；房主和电脑都不能响应。
 // 结束前快照里 reveal 为空；结束后只亮出胡牌者，没胡的人的手牌不出现在客人收到的任何快照里。
 async function reveal() {
   const waiting = ["三万", "四万", "一筒", "二筒", "三筒", "四筒", "五筒", "六筒", "七条", "八条", "九条", "中", "中"];
@@ -206,7 +206,7 @@ async function reveal() {
     const row = page.locator("article .reveal");
     await row.waitFor();
     assert.equal(await row.count(), 1);
-    assert.equal(await row.locator("span").first().textContent(), "老周");
+    assert.equal(await row.locator("span").first().textContent(), "叶师傅");
     assert.deepEqual(await row.locator(".face").evaluateAll(faces => faces.map(f => f.ariaLabel)), [...waiting, "五万"]);
     assert.equal(await row.locator(".face.pick").getAttribute("aria-label"), "五万");
     assert.ok(frames.some(f => f.includes("五万")), "应收到快照");
@@ -455,8 +455,8 @@ async function multiWin() {
   round.hands = [["六条", "白"], [...waiting], [...waiting], ["八筒"]];
   round.phase = { kind: "响应", seat: 3, tile: "五万", source: "出牌", replies: {} };
   const t = await table(round, 0, [
-    { key: "a".repeat(48), name: "房主" }, { key: "b".repeat(48), name: "老周" },
-    { key: "c".repeat(48), name: "阿晴" }, null,
+    { key: "a".repeat(48), name: "房主" }, { key: "b".repeat(48), name: "叶师傅" },
+    { key: "c".repeat(48), name: "雷当" }, null,
   ]);
   const pages = [];
   try {
@@ -482,7 +482,7 @@ async function multiWin() {
       await page.waitForFunction(() => window.reveals.length > 0);
       const events = await page.evaluate(() => ({ pops: window.pops, reveals: window.reveals }));
       assert.deepEqual(events.pops.map(pop => [pop.text, pop.kind]), [["胡", "win"]], "只为另一位胡牌者放一次烟花彩带");
-      // 老周在 1 号座位、阿晴在 2 号座位：互为下家/上家。
+      // 叶师傅在 1 号座位、雷当在 2 号座位：互为下家/上家。
       assert.equal(events.pops[0].seat, page === pages[0] ? "s1" : "s3", "烟花彩带应在另一位胡牌者的手牌上");
       assert.ok(events.pops.every(pop => !pop.overlay && pop.inert),
         "一炮多响应先放烟花彩带，提示区与手牌 inert，结算延后");
@@ -656,7 +656,7 @@ async function drawImmediate() {
 
 // 抢杠胡结算行写「补杠」，点炮仍写「打出」；末尾保留「胡牌」。
 async function robKongSettlement() {
-  for (const [result, line] of [["抢杠胡", "房主补杠五万 · 老周胡牌"], ["点炮", "房主打出五万 · 老周胡牌"]]) {
+  for (const [result, line] of [["抢杠胡", "房主补杠五万 · 叶师傅胡牌"], ["点炮", "房主打出五万 · 叶师傅胡牌"]]) {
     const round = startRound(() => .5, 0);
     round.phase = { kind: "结束", result, payer: 0, winners: [1], tile: "五万" };
     const t = await table(round, 0);
@@ -671,7 +671,7 @@ async function robKongSettlement() {
       const summary = await page.locator("article p").first().textContent();
       assert.equal(summary, line);
       if (result === "抢杠胡") assert.ok(!summary.includes("打出"), "抢杠胡不应写「打出」");
-      assert.equal(summary.split(" · ").at(-1).replace(/胡牌$/, ""), "老周");
+      assert.equal(summary.split(" · ").at(-1).replace(/胡牌$/, ""), "叶师傅");
     } finally {
       await page.close();
       await t.close();
@@ -686,14 +686,14 @@ async function robKongWindow() {
   round.melds[0] = [{ kind: "碰", tiles: ["五万", "五万", "五万"] }];
   round.hands[0] = ["一万", "四万", "七万", "一筒", "四筒", "七筒", "一条", "四条", "七条", "东"];
   round.hands[1] = ["一万", "四万", "七万", "一筒", "四筒", "七筒", "一条", "四条", "七条", "东", "南", "西", "北"];
-  // 2 号座位（阿晴）可以胡五万；3 号座位（电脑）不能抢。
+  // 2 号座位（雷当）可以胡五万；3 号座位（电脑）不能抢。
   round.hands[2] = ["三万", "四万", "六筒", "七筒", "八筒", "一条", "二条", "三条", "中", "中", "中", "发", "发"];
   round.hands[3] = ["二万", "八万", "二筒", "五筒", "八筒", "二条", "五条", "八条", "东", "南", "西", "北", "中"];
   round.phase = { kind: "响应", seat: 0, source: "补杠", tile: "五万", replies: {} };
   const t = await table(round, 0, [
     { key: "a".repeat(48), name: "房主" },
-    { key: "b".repeat(48), name: "老周" },
-    { key: "c".repeat(48), name: "阿晴" },
+    { key: "b".repeat(48), name: "叶师傅" },
+    { key: "c".repeat(48), name: "雷当" },
     null,
   ]);
   const open = async (storage, key, path) => {
@@ -713,7 +713,8 @@ async function robKongWindow() {
     const status = page => page.locator('span[aria-live="polite"]').textContent();
     const labels = page => page.locator("nav button").evaluateAll(items => items.map(b => b.getAttribute("aria-label")));
     for (const page of pages) await page.locator('span[aria-live="polite"]').waitFor();
-    assert.equal(await status(host), "房主补杠 · 五万", "补杠者应看到自己补的牌");
+    // 状态栏里自己的座位始终显示「你」，不显示名字（房主 / 昵称）。
+    assert.equal(await status(host), "你补杠 · 五万", "补杠者应看到自己补的牌");
     assert.deepEqual(await labels(host), [], "补杠者不应有按钮");
     assert.equal(await status(bystander), "房主思考中…", "不能抢的客人应看到思考中");
     assert.deepEqual(await labels(bystander), [], "不能抢的客人不应有按钮");
@@ -725,7 +726,7 @@ async function robKongWindow() {
     for (const page of [robber, host]) {
       await page.locator("article h2").waitFor();
       assert.equal(await page.locator("article h2").textContent(), "抢杠胡");
-      assert.equal(await page.locator("article p").first().textContent(), "房主补杠五万 · 阿晴胡牌");
+      assert.equal(await page.locator("article p").first().textContent(), "房主补杠五万 · 雷当胡牌");
     }
   } finally {
     for (const page of pages) await page.close();
@@ -851,7 +852,11 @@ try {
   }
   await host.goto(base + "?host");
   await host.getByLabel("西家难度").selectOption("专家");
+  // 加入表单预填单机昵称（保存在 queyou.name.v1）。
+  await guest.goto(base);
+  await guest.evaluate(() => localStorage.setItem("queyou.name.v1", "小明"));
   await guest.goto(base + "?join");
+  assert.equal(await guest.getByPlaceholder("输入昵称").inputValue(), "小明");
   await guest.getByPlaceholder("输入昵称").fill("来客");
   await guest.getByText("申请加入").tap();
   await guest.getByText("等待房主确认…").waitFor();
@@ -937,7 +942,7 @@ try {
   await guest.goto("about:blank");
   await host.getByText("对局暂停").waitFor();
   await host.getByRole("button", { name: "改由电脑接替" }).click();
-  await host.locator(".s1 .badge").getByText("小林").waitFor();
+  await host.locator(".s1 .badge").getByText("阿花").waitFor();
   assert.equal(await host.locator(".s1 .badge .bot-level").textContent(), "·普通");
   await guest.goto(base + "?join");
   await guest.getByText(/牌局进行中/).waitFor();

@@ -8,6 +8,7 @@ import { protocolVersion, refusals, type CloudAuth, type Commands, type Refusal,
 import type { Replay } from "../../packages/engine/replay.ts";
 import { History } from "./Review.tsx";
 import { pickBlessing } from "./look.ts";
+import { defaultName, loadName } from "./name.ts";
 
 type Props = {
   // 局域网：房主（`?host`）或客人（`?join`）。云端：`?cloud` 建房，`?room=<房间号>#<邀请码>` 加入。
@@ -55,7 +56,8 @@ export function Lan({ mode, Board }: Props) {
   const [passphrase, setPassphrase] = useState("");
   const [asking, setAsking] = useState(cloud && !target.current);
   const [dissolving, setDissolving] = useState(false);
-  const [name, setName] = useState("");
+  // 预先填入单机昵称；是默认的「你」或没有时留空。
+  const [name, setName] = useState(() => { const saved = loadName().name; return saved === defaultName ? "" : saved; });
   const [network, choose] = useState(0);
   // 吉祥话：Board 在暂停、断线时会重新挂载，replay 也只在一局结束后才有，所以放在这里，
   // 只在牌局从无或「结束」变为进行中时换一句；断线期间（room 为空）不算，重连后不变。
