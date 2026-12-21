@@ -311,7 +311,9 @@ async function settlementTotals(page) {
 }
 const badgeTotals = async page => (await page.locator(".badge em").allTextContents()).map(Number);
 const storedTotals = async page => JSON.parse(await page.evaluate(() => localStorage.getItem("queyou.totals.v2")));
-// 二维名牌里的名字和分数都落在名牌框内，名牌不超出布局宽度（触屏竖拿时换回布局坐标）。
+// 名牌里的名字和分数都落在名牌框内、名字没有被截断，名牌不超出布局宽度（触屏竖拿时换回布局坐标）。
+// 文字宽于 span 说明名字被裁掉（3D 名牌曾限宽 5em 加省略号；被裁的 span 外框仍在名牌框内，只比外框抓不到）。
+// clear：名牌互不重叠，自己的名牌（.s0）不压提示区的内容区（nav 去掉左右内边距）。
 const badgeFits = page => page.evaluate(() => {
   const root = document.getElementById("root");
   const transform = getComputedStyle(root).transform;
@@ -325,12 +327,24 @@ const badgeFits = page => page.evaluate(() => {
     return { l: Math.min(points[0][0], points[1][0]), r: Math.max(points[0][0], points[1][0]),
       t: Math.min(points[0][1], points[1][1]), b: Math.max(points[0][1], points[1][1]) };
   };
-  return [...document.querySelectorAll(".badge")].map(badge => {
-    const box = layout(badge), span = layout(badge.querySelector("span")), em = layout(badge.querySelector("em"));
-    return { name: badge.querySelector("span").firstChild.textContent, box, span, em, width: root.offsetWidth,
+  const apart = (a, b) => a.r <= b.l + .5 || b.r <= a.l + .5 || a.b <= b.t + .5 || b.b <= a.t + .5;
+  const nav = document.querySelector("nav"), navStyle = getComputedStyle(nav), navBox = layout(nav);
+  const navContent = { ...navBox, l: navBox.l + parseFloat(navStyle.paddingLeft), r: navBox.r - parseFloat(navStyle.paddingRight) };
+  const badges = [...document.querySelectorAll(".badge")].map(badge => {
+    const label = badge.querySelector("span");
+    const box = layout(badge), span = layout(label), em = layout(badge.querySelector("em"));
+    // 文字的实际宽度取 Range 外框（不受 overflow 裁剪）。不用 scrollWidth/clientWidth：它们取整，
+    // 只超出零点几像素也会显示省略号；二维名牌的 span 是行内元素，clientWidth 恒为 0。
+    const range = document.createRange();
+    range.selectNodeContents(label);
+    const text = layout(range);
+    return { name: label.textContent, mine: !!badge.closest(".s0"), box, span, em, width: root.offsetWidth,
+      text: text.r - text.l,
       fits: span.l >= box.l - .5 && em.r <= box.r + .5 && span.t >= box.t - .5 && em.b <= box.b + .5 &&
-        box.l >= -.5 && box.r <= root.offsetWidth + .5 };
+        text.r - text.l <= span.r - span.l + .05 && box.l >= -.5 && box.r <= root.offsetWidth + .5 };
   });
+  return badges.map((badge, i) => ({ ...badge,
+    clear: badges.every((other, j) => i === j || apart(badge.box, other.box)) && (!badge.mine || apart(badge.box, navContent)) }));
 });
 // 第一局结束：累计等于本局得失（零和），名牌与 localStorage 一致，下一局庄家已保存。
 async function checkFirstTotals(page, dealer) {
@@ -592,6 +606,9 @@ try {
     await page.getByLabel("叶师傅牌风").selectOption("大牌");
     await press(page.getByText("继续游戏"));
     assert.deepEqual(await page.locator(".badge .bot-level").allTextContents(), ["·大师", "·困难", "·普通"]);
+    // 3D 名牌按内容变宽：「阿花·大师」「叶师傅·困难」完整显示，不截断、不出屏、互不重叠、不压提示区。
+    const levelBadges = await badgeFits(page);
+    assert.ok(levelBadges.every(badge => badge.fits && badge.clear), `3D 名牌应完整显示且互不遮挡：${JSON.stringify(levelBadges)}`);
     await press(page.locator("nav button").filter({ hasText: "打出" }));
     assert.equal(await hand.count(), 13);
     for (let i = 0; i < 100; i++) {
@@ -691,13 +708,19 @@ try {
     assert.deepEqual(Object.values((await storedTotals(page)).scores), [0, 0, 0, 0]);
     assert.equal((await storedTotals(page)).dealer, kept ? 0 : 1, "清零时庄家不变");
     assert.ok(await page.getByRole("button", { name: "积分清零" }).isVisible());
-    // 宽数字也不产生滚动溢出。
-    await page.evaluate(() => localStorage.setItem("queyou.totals.v2",
-      JSON.stringify({ scores: { 你: 128, 阿花: -128, 叶师傅: 1024, 雷当: -1024 }, dealer: 0, counted: "" })));
+    // 宽数字和 8 字昵称也不产生滚动溢出；3D 名牌完整显示 8 字昵称，不压提示区。
+    await page.evaluate(() => {
+      localStorage.setItem("queyou.totals.v2",
+        JSON.stringify({ scores: { 你: 128, 阿花: -128, 叶师傅: 1024, 雷当: -1024 }, dealer: 0, counted: "" }));
+      localStorage.setItem("queyou.name.v1", "一二三四五六七八");
+    });
     await page.reload();
     await hand.first().waitFor();
     assert.deepEqual(await page.locator(".badge em").allTextContents(), ["+128", "-128", "+1024", "-1024"]);
     assert.ok(await page.evaluate(fits), "宽的累计分不应产生滚动溢出");
+    const wideBadges = await badgeFits(page);
+    assert.deepEqual(wideBadges.map(badge => badge.name), ["一二三四五六七八", "阿花·大师", "叶师傅·困难", "雷当·普通"]);
+    assert.ok(wideBadges.every(badge => badge.fits && badge.clear), `8 字昵称的 3D 名牌应完整显示且互不遮挡：${JSON.stringify(wideBadges)}`);
     assert.deepEqual(errors, []);
     console.log(`${width}×${height} ${touch ? "触屏" : "鼠标"}：结算及再开局通过`);
     await page.close();
