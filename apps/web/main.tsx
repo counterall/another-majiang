@@ -216,6 +216,8 @@ function NicknameField({ name, submit, warning }: { name: string; submit: (input
   const [draft, setDraft] = useState(name);
   const [error, setError] = useState("");
   function commit() {
+    // 没改动时不重复保存（例如直接关暂停菜单时触发的失焦）。
+    if (draft.trim() === name) return;
     const message = submit(draft);
     setError(message);
     if (!message) setDraft(draft.trim() || defaultName);

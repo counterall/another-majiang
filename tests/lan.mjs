@@ -853,9 +853,9 @@ try {
   await host.goto(base + "?host");
   await host.getByLabel("西家难度").selectOption("专家");
   // 加入表单预填单机昵称（保存在 queyou.name.v1）。
-  await guest.goto(base);
-  await guest.evaluate(() => localStorage.setItem("queyou.name.v1", "小明"));
   await guest.goto(base + "?join");
+  await guest.evaluate(() => localStorage.setItem("queyou.name.v1", "小明"));
+  await guest.reload();
   assert.equal(await guest.getByPlaceholder("输入昵称").inputValue(), "小明");
   await guest.getByPlaceholder("输入昵称").fill("来客");
   await guest.getByText("申请加入").tap();

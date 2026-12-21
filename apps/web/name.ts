@@ -32,7 +32,7 @@ export function loadName() {
   }
 }
 
-// 返回是否已保存。保存失败时调用方仍使用新昵称，只在本次打开页面期间有效。
+// 保存已经 checkName 校验过的昵称，返回是否已保存。保存失败时调用方仍使用新昵称，只在本次打开页面期间有效。
 export function saveName(name: string) {
   try {
     localStorage.setItem(nameKey, name);
