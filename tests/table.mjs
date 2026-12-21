@@ -137,6 +137,7 @@ async function checkNav(page) {
       badges: [...document.querySelectorAll(".badge")].map(rect),
       footer: footer && rect(footer), width: innerWidth, height: innerHeight,
       rootWidth: root.offsetWidth, rootHeight: root.offsetHeight,
+      badgeFont: parseFloat(getComputedStyle(document.querySelector(".s0 .badge")).fontSize),
       nav: { ...rect(nav), paddingLeft: parseFloat(style.paddingLeft), paddingRight: parseFloat(style.paddingRight),
         flexWrap: style.flexWrap, overflowX: style.overflowX,
         scrollWidth: nav.scrollWidth, clientWidth: nav.clientWidth, scrollHeight: nav.scrollHeight, clientHeight: nav.clientHeight },
@@ -160,11 +161,11 @@ async function checkNav(page) {
   }
   if (layout.immersive) {
     if (layout.rootWidth > layout.rootHeight) {
-      // 3D 横屏：提示区左右各留 13% 边距并换行。
+      // 3D 横屏：提示区左右各留 13% 边距并换行；自己的名牌更宽时让出名牌的位置（左 2% + 10.5 倍名牌字号，即 --badge-room）。
       assert.equal(layout.nav.flexWrap, "wrap", "3D 横屏提示区应换行");
-      assert.ok(Math.abs(layout.nav.paddingLeft - layout.rootWidth * .13) <= 1 &&
-        Math.abs(layout.nav.paddingRight - layout.rootWidth * .13) <= 1,
-        `3D 横屏提示区左右应各留 13% 边距：${JSON.stringify(layout.nav)}`);
+      const side = Math.max(layout.rootWidth * .13, layout.rootWidth * .02 + 10.5 * layout.badgeFont);
+      assert.ok(Math.abs(layout.nav.paddingLeft - side) <= 1 && Math.abs(layout.nav.paddingRight - side) <= 1,
+        `3D 横屏提示区左右应各留 ${side.toFixed(1)}px 边距：${JSON.stringify(layout.nav)}`);
     }
     if (layout.rootWidth * 3 <= layout.rootHeight * 2) {
       // 3D 窄竖屏（@container app (max-aspect-ratio: 2/3)）：单行横向滚动。

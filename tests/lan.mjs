@@ -265,6 +265,7 @@ async function buttons() {
           scrollWidth: nav.scrollWidth, clientWidth: nav.clientWidth, scrollHeight: nav.scrollHeight, clientHeight: nav.clientHeight },
         immersive: !!document.querySelector(".immersive"),
         width: innerWidth, height: innerHeight,
+        badgeFont: parseFloat(getComputedStyle(document.querySelector(".s0 .badge")).fontSize),
         fits: document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight,
       };
     });
@@ -275,9 +276,10 @@ async function buttons() {
       assert.notEqual(layout.nav.overflowX, "auto", `${message}：二维提示区不应横向滚动`);
     } else if (layout.width > layout.height) {
       assert.equal(layout.nav.flexWrap, "wrap", `${message}：3D 横屏提示区应换行`);
-      assert.ok(Math.abs(layout.nav.paddingLeft - layout.width * .13) <= 1 &&
-        Math.abs(layout.nav.paddingRight - layout.width * .13) <= 1,
-        `${message}：3D 横屏提示区左右应各留 13% 边距：${JSON.stringify(layout.nav)}`);
+      // 左右各留 13%，自己的名牌更宽时让出名牌的位置（immersive.css 的 --badge-room）。
+      const side = Math.max(layout.width * .13, layout.width * .02 + 10.5 * layout.badgeFont);
+      assert.ok(Math.abs(layout.nav.paddingLeft - side) <= 1 && Math.abs(layout.nav.paddingRight - side) <= 1,
+        `${message}：3D 横屏提示区左右应各留 ${side.toFixed(1)}px 边距：${JSON.stringify(layout.nav)}`);
     }
     assert.ok(layout.nav.scrollHeight <= layout.nav.clientHeight + 1, `${message}：提示区不应被裁掉`);
     const overlap = (a, b) => a.l < b.r - .5 && b.l < a.r - .5 && a.t < b.b - .5 && b.t < a.b - .5;

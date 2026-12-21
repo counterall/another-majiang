@@ -136,6 +136,7 @@ button:disabled { cursor: default }
 .s1, .s3 { top: 7%; width: 31%; height: 86% }
 .s1 { right: 2%; padding-right: 5% }
 .s3 { left: 2%; padding-left: 5% }
+/* 字号改动时同步 immersive.css 中提示区的 --badge-room。 */
 .badge { position: relative; background: color-mix(in srgb, var(--panel-2) 70%, transparent); border: 1px solid #ffffff40; border-radius: 2em; padding: .2em .8em; font-size: clamp(12px, 2.6cqh, 17px) }
 .badge .bot-level { color: var(--accent); font-size: .9em }
 /* 庄家：贴在名牌右上角的小印章（两种牌桌相同）。 */

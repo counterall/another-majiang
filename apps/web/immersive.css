@@ -60,7 +60,7 @@ header button svg {
   transform: translateY(calc(-1.6 * var(--vmin))); box-shadow: 0 0 calc(1.6 * var(--vmin)) #ffcb42; outline: calc(.32 * var(--vmin)) solid #ffc961;
 }
 /* 横屏时提示区与自己的名牌（.s0）在同一高度：左右内边距至少让出名牌的位置（左 2% + 8 字昵称加内边距约 10em，
-   em 取 table.css 中 .badge 的字号），对称以保持按钮居中。竖屏两者上下错开，--badge-room 为 0。 */
+   em 取 table.css 中 .badge 的字号，改动时两处同步），对称以保持按钮居中。竖屏两者上下错开，--badge-room 为 0。 */
 .immersive nav {
   --badge-room: calc(2% + 10.5 * clamp(12px, 2.6 * var(--vh), 17px));
   position: absolute; bottom: calc(19.7% + var(--safe-bottom)); width: 100%;
