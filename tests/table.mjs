@@ -332,6 +332,7 @@ const storedTotals = async page => JSON.parse(await page.evaluate(() => localSto
 // 名牌里的名字和分数都落在名牌框内、名字没有被截断，名牌不超出布局宽度（触屏竖拿时换回布局坐标）。
 // 文字宽于 span 说明名字被裁掉（3D 名牌曾限宽 5em 加省略号；被裁的 span 外框仍在名牌框内，只比外框抓不到）。
 // clear：名牌互不重叠，自己的名牌（.s0）不压提示区的内容区（nav 去掉左右内边距）。
+// offCenter：二维名牌不压中间的状态框（.center）。
 const badgeFits = page => page.evaluate(() => {
   const root = document.getElementById("root");
   const transform = getComputedStyle(root).transform;
@@ -361,7 +362,9 @@ const badgeFits = page => page.evaluate(() => {
       fits: span.l >= box.l - .5 && em.r <= box.r + .5 && span.t >= box.t - .5 && em.b <= box.b + .5 &&
         text.r - text.l <= span.r - span.l + .05 && box.l >= -.5 && box.r <= root.offsetWidth + .5 };
   });
-  return badges.map((badge, i) => ({ ...badge,
+  // 二维牌桌：名牌不压中间的状态框（.center，3D 没有）。
+  const center = document.querySelector(".center");
+  return badges.map((badge, i) => ({ ...badge, offCenter: !center || apart(badge.box, layout(center)),
     clear: badges.every((other, j) => i === j || apart(badge.box, other.box)) && (!badge.mine || apart(badge.box, navContent)) }));
 });
 // 第一局结束：累计等于 100 + 本局得失（本局零和），名牌与 localStorage 一致，下一局庄家已保存。
@@ -908,7 +911,7 @@ try {
     assert.ok(await page.evaluate(fits), "宽的累计分不应产生滚动溢出");
     // 8 字昵称 + 宽分数都落在二维名牌框内，名牌不超出布局宽度。
     const badges = await badgeFits(page);
-    assert.ok(badges.every(badge => badge.fits), `名牌里的昵称与分数不应溢出：${JSON.stringify(badges)}`);
+    assert.ok(badges.every(badge => badge.fits && badge.offCenter), `名牌里的昵称与分数不应溢出，也不压中间的状态框：${JSON.stringify(badges)}`);
     await page.evaluate(() => localStorage.setItem("queyou.totals.v2", '{"scores":{"你":1.5}}'));
     await page.reload();
     await hand.first().waitFor();

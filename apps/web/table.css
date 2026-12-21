@@ -384,9 +384,8 @@ article .reveal .face.pick { margin-left: .3em }
   .rack { flex-wrap: wrap; --w: calc(2.5 * var(--vw)) }
   .river { --w: calc(4.1 * var(--vw)) }
   .badge { white-space: nowrap }
-  /* 左右两家的名牌靠外侧：8 字昵称或宽分数（含元宝图标）比座位宽时向牌桌中间延伸，不出屏幕。 */
-  .s3 .badge { align-self: flex-start }
-  .s1 .badge { align-self: flex-end }
+  /* 左右两家座位窄：名字和分数（含元宝图标）分两行，名牌不压中间的状态框、不出屏幕。 */
+  .s1 .badge, .s3 .badge { display: grid; justify-items: center; border-radius: .8em }
   footer { gap: 1px }
 }
 @media (prefers-reduced-motion: reduce) {

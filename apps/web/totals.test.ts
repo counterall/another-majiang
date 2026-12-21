@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clearTotals, startingScore, countRound, freshTotals, legacyTotalsKey, loadTotals, parseLegacyTotals, parseTotals, saveTotals, singleNames, totalsBySeat, totalsKey, type Totals } from "./totals.ts";
+import { clearTotals, countRound, freshTotals, legacyTotalsKey, loadTotals, parseLegacyTotals, parseTotals, saveTotals, singleNames, startingScore, totalsBySeat, totalsKey, type Totals } from "./totals.ts";
 
 const saved: Totals = { scores: { 你: 12, 阿花: -5, 叶师傅: 0, 雷当: -7 }, dealer: 2, counted: "1-2-3-4" };
 const legacy = { scores: { 你: 12, 小林: -5, 老周: 0, 阿晴: -7 }, dealer: 2, counted: "1-2-3-4" };
@@ -137,4 +137,34 @@ test("读取：没有 v2 时从 v1 迁移并写入 v2；v2 优先；无效 v1 �
   assert.deepEqual(loadTotals(), { totals: saved, warning: "" });
   assert.equal(store.has(totalsKey), false);
   assert.equal(store.get(legacyTotalsKey), JSON.stringify(legacy), "迁移写入失败时旧版 v1 保留不动");
+});
+
+test("没有任何存档时 loadTotals 四家 100 不提示；有效存档（含 0 分、负分）原样保留不加 100；各种读不了的情况提示文字相同", t => {
+  t.after(() => { Reflect.deleteProperty(globalThis, "localStorage"); });
+  const store = new Map<string, string>();
+  Object.assign(globalThis, { localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); } } });
+  assert.deepEqual(loadTotals(), { totals: freshTotals, warning: "" });
+  assert.equal(store.size, 0, "没有存档时不写入");
+
+  const zeros: Totals = { scores: { 你: 0, 阿花: 0, 叶师傅: 0, 雷当: 0 }, dealer: 1, counted: "x" };
+  store.set(totalsKey, JSON.stringify(zeros));
+  assert.deepEqual(loadTotals(), { totals: zeros, warning: "" });
+  store.clear();
+  store.set(legacyTotalsKey, JSON.stringify({ scores: { 你: 0, 小林: -3, 老周: 0, 阿晴: 3 }, dealer: 0, counted: "" }));
+  assert.deepEqual(loadTotals().totals.scores, { 你: 0, 阿花: -3, 叶师傅: 0, 雷当: 3 }, "v1 迁移不加 100");
+
+  const message = "不能读取累计积分，已从 100 开始。";
+  store.clear();
+  store.set(legacyTotalsKey, "{");
+  assert.equal(loadTotals().warning, message);
+  assert.equal(parseLegacyTotals("[]").warning, message);
+  Object.assign(globalThis, { localStorage: { getItem() { throw new DOMException("denied", "SecurityError"); } } });
+  assert.deepEqual(loadTotals(), { totals: freshTotals, warning: message });
+});
+
+test("重置后再计入不会改动 freshTotals", () => {
+  const before = structuredClone(freshTotals);
+  const next = countRound(clearTotals(saved), "b", [3, -1, -1, -1], 1);
+  assert.deepEqual(next.scores, { 你: 103, 阿花: 99, 叶师傅: 99, 雷当: 99 });
+  assert.deepEqual(freshTotals, before);
 });
