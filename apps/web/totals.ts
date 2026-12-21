@@ -11,9 +11,13 @@ const legacyNames = ["你", "小林", "老周", "阿晴"] as const;
 
 // counted 是最后计入累计的那一局（replay）的 id，用来保证同一局只计一次。
 export type Totals = { scores: Record<SingleName, number>; dealer: Seat; counted: string };
-export const emptyTotals: Totals = { scores: { 你: 0, 阿花: 0, 叶师傅: 0, 雷当: 0 }, dealer: 0, counted: "" };
+// 没有存档（或存档无效）时四家都从 100 开始；累计分按余额显示，可以是负数。
+export const startingScore = 100;
+export const freshTotals: Totals = {
+  scores: { 你: startingScore, 阿花: startingScore, 叶师傅: startingScore, 雷当: startingScore }, dealer: 0, counted: "",
+};
 
-const unreadable = "不能读取累计积分，已从 0 开始。";
+const unreadable = "不能读取累计积分，已从 100 开始。";
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -38,15 +42,15 @@ function readTotals(text: string, source: readonly string[]): Totals | undefined
 
 // 解析 v2 保存的累计积分：任何一项无效都回到默认值并提示。
 export function parseTotals(text: string | null): { totals: Totals; warning: string } {
-  if (text === null) return { totals: emptyTotals, warning: "" };
+  if (text === null) return { totals: freshTotals, warning: "" };
   const totals = readTotals(text, singleNames);
-  return totals ? { totals, warning: "" } : { totals: emptyTotals, warning: unreadable };
+  return totals ? { totals, warning: "" } : { totals: freshTotals, warning: unreadable };
 }
 
 // 解析旧版 v1 的累计积分，按名字映射到新电脑名（小林→阿花、老周→叶师傅、阿晴→雷当）。
 export function parseLegacyTotals(text: string): { totals: Totals; warning: string } {
   const totals = readTotals(text, legacyNames);
-  return totals ? { totals, warning: "" } : { totals: emptyTotals, warning: unreadable };
+  return totals ? { totals, warning: "" } : { totals: freshTotals, warning: unreadable };
 }
 
 // 把一局的得失（按座位，0 号座位是「你」）计入累计。同一局（id 相同）再次计入时原样返回。
@@ -56,8 +60,8 @@ export function countRound(totals: Totals, id: string, scores: readonly number[]
   return { scores: next, dealer, counted: id };
 }
 
-// 积分清零：庄家和 counted 保留，当前已结束的那局不会被重新计入。
-export const clearTotals = (totals: Totals): Totals => ({ ...totals, scores: emptyTotals.scores });
+// 积分重置：四家回到 100，庄家和 counted 保留，当前已结束的那局不会被重新计入。
+export const clearTotals = (totals: Totals): Totals => ({ ...totals, scores: freshTotals.scores });
 
 // 每个座位已计入的累计分。
 export const totalsBySeat = (totals: Totals) => singleNames.map(n => totals.scores[n]);
@@ -68,14 +72,14 @@ export function loadTotals() {
     const current = localStorage.getItem(totalsKey);
     if (current !== null) return parseTotals(current);
     const legacy = localStorage.getItem(legacyTotalsKey);
-    if (legacy === null) return { totals: emptyTotals, warning: "" };
+    if (legacy === null) return { totals: freshTotals, warning: "" };
     const migrated = parseLegacyTotals(legacy);
-    // 无效的 v1 不写入 v2：照旧从全 0 开始并提示，等下一局计入时再保存。
+    // 无效的 v1 不写入 v2：照旧从 100 开始并提示，等下一局计入时再保存。
     if (!migrated.warning) saveTotals(migrated.totals);
     return migrated;
   } catch (error) {
     if (!(error instanceof DOMException)) throw error;
-    return { totals: emptyTotals, warning: unreadable };
+    return { totals: freshTotals, warning: unreadable };
   }
 }
 
