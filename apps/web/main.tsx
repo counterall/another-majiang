@@ -317,7 +317,8 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
       });
     return () => { active = false; };
   }, [phase.kind, replay, names, round, single]);
-  // 响应阶段只在自己有可选操作时高亮自己，不亮起能抢牌的电脑，以免泄露他家手牌。
+  // 响应阶段只在自己有可选操作时高亮自己（引擎按优先级依次询问，更高优先级的人回答前自己没有选项），
+  // 不亮起能抢牌的电脑，以免泄露他家手牌。
   const turn = phase.kind === "出牌" ? phase.seat : actions.length ? me : undefined;
   const canDiscard = turn === me && phase.kind === "出牌";
   const hand = [...round.hand];
@@ -415,7 +416,8 @@ function Table({ round, replay, blessing, names, voices, move, restart, single, 
     osc.stop(time + .09);
   }, [clicks, sound, ctx]);
 
-  // 自己提交的吃、碰、明杠：窗口关闭后检查是否被更高优先级抢走。
+  // 自己提交的吃、碰、明杠：窗口关闭后检查是否被更高优先级抢走。能胡又能吃的人按胡的优先级
+  // 先被问到，选吃后仍可能被之后才问到的碰/杠抢走。
   const claim = useRef<{ window: TableView; kind: Action["kind"] }>(undefined);
   const [lost, setLost] = useState<{ text: string; id: number }>();
   useEffect(() => {

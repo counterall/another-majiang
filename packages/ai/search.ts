@@ -98,6 +98,12 @@ function rollout(world: Round, view: View, candidate: Candidate, profile: Profil
     melds: world.melds.map(m => [...m]), rivers: world.rivers.map(h => [...h]),
     phase: world.phase.kind === "响应" ? { ...world.phase, replies: {} } : world.phase,
   };
+  // 响应按优先级依次询问：本家被问到时，采样中比它优先的人一定已经过了。
+  while (r.phase.kind === "响应" && !legalActions(r, me).length) {
+    const ahead = seats.filter(s => s !== me && legalActions(r, s).length);
+    if (!ahead.length) throw new Error("推演中没有可应答的玩家");
+    for (const s of ahead) play(r, s, { kind: "过" });
+  }
   play(r, me, candidate.action);
   // 大师还模拟对手明杠，计入送杠、补牌及其他玩家优先胡牌的结果。
   let turns = 0;

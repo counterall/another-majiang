@@ -64,10 +64,28 @@ test("高级推演只使用可见信息，改变暗杠内容和真实牌序不�
 test("吃后能听牌时选择对应顺子，能胡则优先胡", () => {
   const round = startRound(() => 0.5);
   round.phase = { kind: "响应", source: "出牌", tile: "五万", seat: 0, replies: {} };
+  // 别家没有碰杠胡，否则按优先级要先等他们回答。
+  round.hands[2] = [];
+  round.hands[3] = [];
   round.hands[1] = [...waiting.slice(0, 10), "中", "中", "北"];
   assert.deepEqual(decide(botView(round, 1)), { kind: "吃", tile: "三万" });
   round.hands[1] = waiting;
   assert.deepEqual(decide(botView(round, 1)), { kind: "胡" });
+});
+
+test("专家/大师推演吃牌：采样出别家能碰时先让优先的人过，不抛错", () => {
+  const round = startRound(() => 0.5);
+  round.phase = { kind: "响应", source: "出牌", tile: "五万", seat: 0, replies: {} };
+  const honors: Tile[] = ["东", "东", "东", "南", "南", "南", "西", "西", "西", "北", "北", "北", "白"];
+  round.hands[1] = [...waiting.slice(0, 10), "中", "中", "北"];
+  round.hands[2] = [...honors];
+  round.hands[3] = [...honors];
+  const view = botView(round, 1);
+  assert.ok(view.actions.some(a => a.kind === "吃"));
+  for (const level of ["专家", "大师"] as const) {
+    const action = decide(view, { level, style: "均衡" });
+    assert.ok(view.actions.some(a => JSON.stringify(a) === JSON.stringify(action)), level);
+  }
 });
 
 test("同种子四席自动对战可复现且净得分守恒", () => {
