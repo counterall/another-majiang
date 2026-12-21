@@ -852,9 +852,15 @@ try {
   }
   await host.goto(base + "?host");
   await host.getByLabel("西家难度").selectOption("专家");
-  // 加入表单预填单机昵称（保存在 queyou.name.v1）。
+  // 加入表单预填单机昵称（保存在 queyou.name.v1）：是「你」、没有或无效时留空，有效昵称修剪后预填。
   await guest.goto(base + "?join");
-  await guest.evaluate(() => localStorage.setItem("queyou.name.v1", "小明"));
+  assert.equal(await guest.getByPlaceholder("输入昵称").inputValue(), "", "没有保存昵称时留空");
+  for (const stored of ["你", "阿花"]) {
+    await guest.evaluate(value => localStorage.setItem("queyou.name.v1", value), stored);
+    await guest.reload();
+    assert.equal(await guest.getByPlaceholder("输入昵称").inputValue(), "", `保存的昵称「${stored}」应留空`);
+  }
+  await guest.evaluate(() => localStorage.setItem("queyou.name.v1", " 小明 "));
   await guest.reload();
   assert.equal(await guest.getByPlaceholder("输入昵称").inputValue(), "小明");
   await guest.getByPlaceholder("输入昵称").fill("来客");
@@ -872,6 +878,16 @@ try {
     await page.locator(".badge").first().waitFor();
     assert.deepEqual(await page.locator(".badge .bot-level").allTextContents(), ["·专家", "·普通"]);
   }
+  // 联机里自己的名牌仍显示「你」；电脑用新默认名，房主仍叫「房主」。
+  const badgeName = (page, seat) => page.locator(`.${seat} .badge > span`).evaluate(span => span.firstChild.textContent);
+  assert.equal(await badgeName(host, "s0"), "你");
+  assert.equal(await badgeName(guest, "s0"), "你");
+  assert.equal(await badgeName(host, "s1"), "来客");
+  assert.equal(await badgeName(host, "s2"), "叶师傅");
+  assert.equal(await badgeName(host, "s3"), "雷当");
+  assert.equal(await badgeName(guest, "s1"), "叶师傅");
+  assert.equal(await badgeName(guest, "s2"), "雷当");
+  assert.equal(await badgeName(guest, "s3"), "房主");
   await guest.goto("about:blank");
   await host.getByText("对局暂停").waitFor();
   assert.equal(await host.locator("footer").count(), 0);

@@ -311,6 +311,27 @@ async function settlementTotals(page) {
 }
 const badgeTotals = async page => (await page.locator(".badge em").allTextContents()).map(Number);
 const storedTotals = async page => JSON.parse(await page.evaluate(() => localStorage.getItem("queyou.totals.v2")));
+// 二维名牌里的名字和分数都落在名牌框内，名牌不超出布局宽度（触屏竖拿时换回布局坐标）。
+const badgeFits = page => page.evaluate(() => {
+  const root = document.getElementById("root");
+  const transform = getComputedStyle(root).transform;
+  const inverse = transform === "none" ? null : new DOMMatrix(transform).inverse();
+  const layout = el => {
+    const r = el.getBoundingClientRect();
+    const points = [[r.left, r.top], [r.right, r.bottom]].map(([x, y]) => {
+      const p = inverse ? new DOMPoint(x, y).matrixTransform(inverse) : new DOMPoint(x, y);
+      return [p.x, p.y];
+    });
+    return { l: Math.min(points[0][0], points[1][0]), r: Math.max(points[0][0], points[1][0]),
+      t: Math.min(points[0][1], points[1][1]), b: Math.max(points[0][1], points[1][1]) };
+  };
+  return [...document.querySelectorAll(".badge")].map(badge => {
+    const box = layout(badge), span = layout(badge.querySelector("span")), em = layout(badge.querySelector("em"));
+    return { name: badge.querySelector("span").firstChild.textContent, box, span, em, width: root.offsetWidth,
+      fits: span.l >= box.l - .5 && em.r <= box.r + .5 && span.t >= box.t - .5 && em.b <= box.b + .5 &&
+        box.l >= -.5 && box.r <= root.offsetWidth + .5 };
+  });
+});
 // 第一局结束：累计等于本局得失（零和），名牌与 localStorage 一致，下一局庄家已保存。
 async function checkFirstTotals(page, dealer) {
   const rows = await settlementTotals(page);
@@ -757,6 +778,16 @@ try {
     assert.equal(await page.evaluate(() => localStorage.getItem("queyou.name.v1")), nickname);
     assert.equal(await page.locator(".s0 .badge > span").evaluate(span => span.firstChild.textContent), nickname);
     assert.ok(await page.evaluate(fits), "有昵称输入的暂停菜单不应产生滚动溢出");
+    // 清空输入后失焦：回到「你」并保存，名牌也恢复「你」；之后再设回 8 字昵称供结算、战绩使用。
+    await nick.fill("");
+    await nick.blur();
+    assert.equal(await nick.inputValue(), "你");
+    assert.equal(await page.evaluate(() => localStorage.getItem("queyou.name.v1")), "你");
+    assert.equal(await page.locator(".s0 .badge > span").evaluate(span => span.firstChild.textContent), "你");
+    await nick.fill(nickname);
+    await nick.press("Enter");
+    assert.equal(await nick.inputValue(), nickname);
+    assert.equal(await page.evaluate(() => localStorage.getItem("queyou.name.v1")), nickname);
     await page.getByText("战绩与复盘").click();
     const history = page.getByRole("dialog", { name: "战绩与复盘" });
     assert.deepEqual(await history.evaluate(placed), [rotated ? "90deg" : "none", true, true]);
@@ -834,6 +865,9 @@ try {
     assert.deepEqual(await page.locator(".badge > span").evaluateAll(spans => spans.map(s => s.firstChild.textContent)),
       [nickname, "阿花", "叶师傅", "雷当"], "刷新后昵称与电脑名仍在");
     assert.ok(await page.evaluate(fits), "宽的累计分不应产生滚动溢出");
+    // 8 字昵称 + 宽分数都落在二维名牌框内，名牌不超出布局宽度。
+    const badges = await badgeFits(page);
+    assert.ok(badges.every(badge => badge.fits), `名牌里的昵称与分数不应溢出：${JSON.stringify(badges)}`);
     await page.evaluate(() => localStorage.setItem("queyou.totals.v2", '{"scores":{"你":1.5}}'));
     await page.reload();
     await hand.first().waitFor();
@@ -852,8 +886,81 @@ try {
     assert.equal(await page.locator(".s1 .dealer").count(), 1, "迁移时保留保存的庄家");
     assert.deepEqual(Object.keys((await storedTotals(page)).scores), ["你", "阿花", "叶师傅", "雷当"]);
     assert.notEqual(await page.evaluate(() => localStorage.getItem("queyou.totals.v1")), null, "旧版 v1 保留不动");
+    // 保存的昵称无效（与电脑同名）：刷新后回到「你」并提示；旧战绩仍保留当时保存的昵称。
+    await page.evaluate(() => localStorage.setItem("queyou.name.v1", "阿花"));
+    await page.reload();
+    await hand.first().waitFor();
+    assert.equal(await page.locator(".s0 .badge > span").evaluate(span => span.firstChild.textContent), "你");
+    await page.getByRole("button", { name: /对手设置/ }).click();
+    await page.getByText("不能读取昵称，已使用「你」。").waitFor();
+    assert.equal(await page.getByLabel("你的昵称").inputValue(), "你");
+    await page.getByText("战绩与复盘").click();
+    const oldHistory = page.getByRole("dialog", { name: "战绩与复盘" });
+    await oldHistory.locator(".game-row").first().click();
+    await oldHistory.getByText(nickname).waitFor();
+    assert.equal(await page.locator(".s0 .badge > span").evaluate(span => span.firstChild.textContent), "你",
+      "当前昵称回到「你」不影响旧战绩里保存的昵称");
     assert.deepEqual(errors, []);
     console.log(`${width}×${height} ${touch ? "触屏" : "鼠标"}二维牌桌：外观与吉祥话通过`);
+    await page.close();
+  }
+  // 自己点炮胡（固定种子 467、同样的出牌策略）：局中改昵称立即生效，结算的胡牌行、得分行和亮牌行都用昵称。
+  // 页面加载时会消耗数量随构建方式（开发服务器/构建产物）不同的 Math.random，所以加载完成后才固定种子「重新开局」。
+  for (const [width, height] of [[844, 390], [390, 844]]) {
+    const page = await browser.newPage({ viewport: { width, height }, hasTouch: true });
+    page.setDefaultTimeout(6000);
+    const errors = [];
+    page.on("pageerror", e => errors.push(e.message));
+    await page.addInitScript(() => {
+      const get = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+        return type.startsWith("webgl") ? null : get.call(this, type, ...rest);
+      };
+    });
+    await page.clock.install();
+    await page.goto(server.resolvedUrls.local[0]);
+    const hand = page.locator("footer button");
+    await hand.first().waitFor();
+    const nickname = "一二三四五六七八";
+    await page.getByRole("button", { name: /对手设置/ }).click();
+    const nick = page.getByLabel("你的昵称");
+    await nick.fill(nickname);
+    await nick.press("Enter");
+    // 在同一个 evaluate 里固定种子并点「重新开局」：发牌紧接在点击处理函数中，不会插入其他随机调用。
+    await page.evaluate(() => {
+      let seed = 467;
+      Math.random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+      [...document.querySelectorAll("button")].find(button => button.textContent.trim() === "重新开局").click();
+    });
+    await page.getByText("继续游戏").waitFor({ state: "detached" });
+    assert.deepEqual(await hand.evaluateAll(buttons => buttons.map(button => button.ariaLabel)),
+      ["四万", "五万", "九万", "二筒", "八筒", "一条", "一条", "东", "东", "南", "北", "北", "白", "二万"],
+      "重新开局应按固定种子发牌");
+    assert.equal(await page.locator(".s0 .badge > span").evaluate(span => span.firstChild.textContent), nickname,
+      "局中改昵称立即显示在名牌上");
+    const step = async () => {
+      await page.clock.runFor(4000);
+      if (await page.getByRole("dialog").isVisible()) return false;
+      if (await hand.last().isEnabled()) {
+        await hand.last().click();
+        await hand.last().click();
+      } else if (await page.locator("nav button").first().isVisible()) {
+        await page.locator("nav button").first().click();
+      }
+      return true;
+    };
+    for (let i = 0; i < 100; i++) if (!(await step())) break;
+    const winners = await winnersOf(page);
+    assert.deepEqual(winners, [nickname], "固定种子应让玩家点炮胡");
+    const summary = await page.locator("article p").first().textContent();
+    assert.match(summary, new RegExp(` · ${nickname}胡牌$`), `胡牌行应显示昵称：${summary}`);
+    const settleTexts = await page.locator("article p").allTextContents();
+    assert.ok(settleTexts.some(text => text.startsWith(`东 · ${nickname} `)), `得分行应显示昵称：${settleTexts}`);
+    assert.deepEqual(await page.locator("article .reveal > span:first-child").allTextContents(), [nickname],
+      "亮牌行应显示昵称");
+    assert.ok(await page.evaluate(fits), "自己胡牌的结算弹窗不应产生滚动溢出");
+    assert.deepEqual(errors, []);
+    console.log(`${width}×${height} 触屏：局中改昵称后的自己点炮胡结算通过`);
     await page.close();
   }
   // PWA 元信息；离线构建还会提供 manifest.webmanifest 与 180px 的 apple-touch-icon。

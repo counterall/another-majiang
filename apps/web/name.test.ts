@@ -8,6 +8,7 @@ test("校验昵称：修剪首尾空格，空回到「你」，按长度 1～8 �
   assert.deepEqual(checkName(""), { name: "你", error: "" });
   assert.deepEqual(checkName("一二三四五六七八"), { name: "一二三四五六七八", error: "" });
   assert.deepEqual(checkName("  一二三四五六七八  "), { name: "一二三四五六七八", error: "" });
+  assert.deepEqual(checkName("你"), { name: "你", error: "" });
   assert.equal(defaultName, "你");
   for (const text of ["一二三四五六七八九", "abcdefghi"]) {
     const checked = checkName(text);
@@ -36,6 +37,7 @@ test("写入 queyou.name.v1 并能读回；读写失败回到「你」并返回 
   t.after(() => { Reflect.deleteProperty(globalThis, "localStorage"); });
   const store = new Map<string, string>();
   Object.assign(globalThis, { localStorage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); } } });
+  assert.deepEqual(loadName(), { name: "你", warning: "" });
   assert.equal(saveName("小明"), true);
   assert.deepEqual([...store.keys()], [nameKey]);
   assert.equal(nameKey, "queyou.name.v1");

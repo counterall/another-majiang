@@ -48,6 +48,9 @@ test("旧版 v1 按名字映射到新电脑名（不依赖 JSON 键顺序）", (
   assert.deepEqual(parseLegacyTotals(JSON.stringify(legacy)), { totals: saved, warning: "" });
   const shuffled = JSON.stringify({ counted: "1-2-3-4", dealer: 2, scores: { 阿晴: -7, 老周: 0, 小林: -5, 你: 12 } });
   assert.deepEqual(parseLegacyTotals(shuffled), { totals: saved, warning: "" });
+  // 多余的键（包括新电脑名）被丢掉，只保留旧版四个名字映射过来的值。
+  const extra = JSON.stringify({ ...legacy, scores: { ...legacy.scores, 阿花: 99, toString: 1 } });
+  assert.deepEqual(parseLegacyTotals(extra), { totals: saved, warning: "" });
   // 无效的 v1 与新格式一样回到全 0 并提示。
   for (const text of ["{", "[]", JSON.stringify({ ...legacy, dealer: 7 }),
     JSON.stringify({ ...legacy, scores: { 你: 1, 小林: 2, 老周: 3 } }),
@@ -122,4 +125,15 @@ test("读取：没有 v2 时从 v1 迁移并写入 v2；v2 优先；无效 v1 �
   assert.deepEqual(badLegacy.totals, emptyTotals);
   assert.match(badLegacy.warning, /不能读取累计积分/);
   assert.equal(store.has(totalsKey), false);
+
+  // 有效 v1 但写入 v2 失败（配额满）：仍返回迁移后的累计，本次打开页面期间有效，不提示。
+  store.clear();
+  store.set(legacyTotalsKey, JSON.stringify(legacy));
+  Object.assign(globalThis, { localStorage: {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem() { throw new DOMException("full", "QuotaExceededError"); },
+  } });
+  assert.deepEqual(loadTotals(), { totals: saved, warning: "" });
+  assert.equal(store.has(totalsKey), false);
+  assert.equal(store.get(legacyTotalsKey), JSON.stringify(legacy), "迁移写入失败时旧版 v1 保留不动");
 });
