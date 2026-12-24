@@ -7,8 +7,7 @@ import { decide } from "./bot.ts";
 import { efficiency, shanten } from "./efficiency.ts";
 import { simulate } from "./simulate.ts";
 import { compete, paired } from "./arena.ts";
-import { rolloutDiscard } from "./search.ts";
-import { levels, styles } from "./profile.ts";
+import { levels, styles, upgradeLevels } from "./profile.ts";
 
 const waiting: Tile[] = [
   "三万", "四万", "一筒", "二筒", "三筒", "四筒", "五筒", "六筒",
@@ -40,7 +39,7 @@ test("弃孤张保留两面听，隐藏信息不影响决策", () => {
   assert.deepEqual(botView(round, 0), view);
 });
 
-test("高级推演只使用可见信息，改变暗杠内容和真实牌序不影响决策", () => {
+test("电脑只使用可见信息，改变暗杠内容和真实牌序不影响决策", () => {
   const r = startRound(() => .5);
   const hand: Tile[] = [...waiting, "北"];
   r.hands[0] = hand;
@@ -52,7 +51,7 @@ test("高级推演只使用可见信息，改变暗杠内容和真实牌序不�
   r.hands[1].reverse();
   r.melds[1][0] = { kind: "暗杠", tiles: ["南", "南", "南", "南"] };
   assert.deepEqual(botView(r, 0), original);
-  for (const level of ["专家", "大师"] as const) {
+  for (const level of levels) {
     const profile = { level, style: "均衡" } as const;
     const action = decide(view, profile);
     assert.deepEqual(action, decide(botView(r, 0), profile));
@@ -71,21 +70,6 @@ test("吃后能听牌时选择对应顺子，能胡则优先胡", () => {
   assert.deepEqual(decide(botView(round, 1)), { kind: "吃", tile: "三万" });
   round.hands[1] = waiting;
   assert.deepEqual(decide(botView(round, 1)), { kind: "胡" });
-});
-
-test("专家/大师推演吃牌：采样出别家能碰时先让优先的人过，不抛错", () => {
-  const round = startRound(() => 0.5);
-  round.phase = { kind: "响应", source: "出牌", tile: "五万", seat: 0, replies: {} };
-  const honors: Tile[] = ["东", "东", "东", "南", "南", "南", "西", "西", "西", "北", "北", "北", "白"];
-  round.hands[1] = [...waiting.slice(0, 10), "中", "中", "北"];
-  round.hands[2] = [...honors];
-  round.hands[3] = [...honors];
-  const view = botView(round, 1);
-  assert.ok(view.actions.some(a => a.kind === "吃"));
-  for (const level of ["专家", "大师"] as const) {
-    const action = decide(view, { level, style: "均衡" });
-    assert.ok(view.actions.some(a => JSON.stringify(a) === JSON.stringify(action)), level);
-  }
 });
 
 test("同种子四席自动对战可复现且净得分守恒", () => {
@@ -142,11 +126,6 @@ test("已有四张东时，困难优先收取暗杠分", () => {
     { kind: "暗杠", tile: "东" });
 });
 
-test("模拟对手优先保留听牌，不拆孤立的五万对子", () => {
-  const hand: Tile[] = ["五万", "五万", "二万", "一万", "一万"];
-  assert.equal(rolloutDiscard(hand, 3), "二万");
-});
-
 test("所有难度与牌风可混桌结算", () => {
   for (const [i, level] of levels.entries()) {
     const result = simulate(42 + i, {
@@ -155,4 +134,12 @@ test("所有难度与牌风可混桌结算", () => {
     });
     assert.equal(result.scores.reduce((sum, score) => sum + score), 0);
   }
+});
+
+test("旧存档的专家/大师改成困难，牌风保留，其他内容不动", () => {
+  const profiles = { 1: { level: "专家", style: "速攻" }, 2: { level: "大师", style: "大牌" }, 3: { level: "新手", style: "防守" }, 4: { level: "随便" }, 5: null };
+  upgradeLevels(profiles);
+  assert.deepEqual(profiles, { 1: { level: "困难", style: "速攻" }, 2: { level: "困难", style: "大牌" }, 3: { level: "新手", style: "防守" }, 4: { level: "随便" }, 5: null });
+  for (const value of [null, undefined, "专家", 3]) upgradeLevels(value);
+  assert.deepEqual(levels, ["新手", "普通", "困难"]);
 });

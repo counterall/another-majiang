@@ -1,24 +1,23 @@
 import { remove, sequence, type Action } from "../engine/round.ts";
 import type { botView } from "../engine/view.ts";
 import type { Tile } from "../engine/tiles.ts";
-import { evaluate, usesSearch, type Profile } from "./profile.ts";
+import { evaluate, type Profile } from "./profile.ts";
 import type { Meld } from "../engine/score.ts";
-import { search, type Candidate } from "./search.ts";
 
 type View = ReturnType<typeof botView>;
 export type Decision = { view: View; profile: Profile };
+type Candidate = { action: Action; score: number; attack: number; tie: number };
 
 export function decide(view: View, profile: Profile = { level: "普通", style: "均衡" }): Action {
   const win = view.actions.find(a => a.kind === "胡" || a.kind === "自摸");
   if (win) return win;
 
-  const advanced = usesSearch(profile);
   const candidates = new Map<Action, Candidate>();
   function consider(action: Action, hand: Tile[], melds: Meld[], moved: Tile[], tie: number, discard?: Tile) {
     const { score, attack } = evaluate(view, profile, action, hand, melds, moved, discard);
     const previous = candidates.get(action);
     if (!previous || score > previous.score) {
-      candidates.set(action, { action, score, attack, tie, discard });
+      candidates.set(action, { action, score, attack, tie });
     }
   }
 
@@ -70,10 +69,5 @@ export function decide(view: View, profile: Profile = { level: "普通", style: 
   }
   const ranked = [...candidates.values()].sort((a, b) => b.score - a.score || b.tie - a.tie);
   if (!ranked.length) throw new Error("当前没有可执行的动作");
-  if (!advanced || ranked.length === 1) return ranked[0].action;
-  // 保留综合最优和牌效最优，给过牌或杠牌留下与普通弃牌比较的机会。
-  const fastest = ranked.reduce((a, b) => b.attack > a.attack ? b : a);
-  const alternatives = ranked.filter(c => c.action.kind === "过" || c.action.kind.endsWith("杠"));
-  const shortlist = new Set([ranked[0], fastest, ...alternatives, ...ranked]);
-  return search(view, profile, [...shortlist].slice(0, 4));
+  return ranked[0].action;
 }

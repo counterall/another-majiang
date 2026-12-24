@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { Worker } from "node:worker_threads";
 import type { Server, Socket } from "socket.io";
 import type { Replay } from "../../packages/engine/replay.ts";
 import { decide } from "../../packages/ai/bot.ts";
 import { thinkingDelay } from "../../packages/ai/single.ts";
-import { levels, styles, usesSearch, type Profile } from "../../packages/ai/profile.ts";
+import { levels, styles, upgradeLevels, type Profile } from "../../packages/ai/profile.ts";
 import { legalActions, nextDealer, play, startRound, type Action, type Round } from "../../packages/engine/round.ts";
 import { botView } from "../../packages/engine/view.ts";
 import { seats, tableView } from "../../packages/engine/table.ts";
@@ -35,6 +34,8 @@ export function loadRoom(file: string): RoomState {
   // 旧版 table.json 没有庄家字段。
   room.dealer ??= 0;
   if (room.round) room.round.dealer ??= 0;
+  // 专家/大师已取消，旧存档里的改成困难，牌风保留。
+  upgradeLevels(room.profiles);
   return room;
 }
 
@@ -45,7 +46,7 @@ export type RoomOptions = {
   urls?: () => string[];
   // 云端：只发给房主的房间号与邀请码。
   invite?: () => { room: string; code: string };
-  // 允许的电脑难度（云端只有普通/困难）；不传时全部可选。
+  // 允许的电脑难度（云端只有新手/普通/困难）；不传时全部可选。
   levels?: readonly Profile["level"][];
   // 本房间在线连接数变化时调用（云端据此计算无人连接的时间）。
   presence?: (online: number) => void;
@@ -63,7 +64,7 @@ export function socketOptions(heartbeat: Heartbeat) {
 export function openRoom(io: IO, room: RoomState, options: RoomOptions) {
   const { file } = options;
   const allowed = options.levels ?? levels;
-  // 关闭后不再存档、广播或推演（云端解散时存档随后被删除）。
+  // 关闭后不再存档、广播或让电脑出牌（云端解散时存档随后被删除）。
   let closed = false;
   // 本机密钥 → 当前连接的 socket id。
   const connections = new Map<string, string>();
@@ -72,11 +73,8 @@ export function openRoom(io: IO, room: RoomState, options: RoomOptions) {
   const missing = () => seats.filter(s => { const p = room.players[s]; return p && !connections.has(p.key); });
   const seatOf = (key: string) => seats.find(i => room.players[i]?.key === key);
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let worker: Worker | undefined;
   function stopDecision() {
     clearTimeout(timer);
-    if (worker) void worker.terminate();
-    worker = undefined;
   }
 
   // 只发给本房间的连接。
@@ -113,26 +111,10 @@ export function openRoom(io: IO, room: RoomState, options: RoomOptions) {
       timer = setTimeout(() => {
         const view = botView(r, bot);
         const profile = room.profiles[bot];
-        const apply = (action: Action) => {
-          const phase = r.phase;
-          play(r, bot, action);
-          if (phase !== r.phase) room.revision++;
-          update();
-        };
-        if (!usesSearch(profile)) return apply(decide(view, profile));
-        const task = new Worker(new URL("./decision.worker.ts", import.meta.url), {
-          workerData: { view, profile },
-        });
-        worker = task;
-        task.once("message", (action: Action) => {
-          if (worker === task) apply(action);
-        });
-        task.once("error", error => {
-          if (worker !== task) return;
-          console.error("电脑推演失败", error);
-          notice("电脑推演失败，本次改用困难策略。");
-          apply(decide(view, { ...profile, level: "困难" }));
-        });
+        const phase = r.phase;
+        play(r, bot, decide(view, profile));
+        if (phase !== r.phase) room.revision++;
+        update();
       }, thinkingDelay(r.phase));
     }
   }
@@ -251,7 +233,7 @@ export function openRoom(io: IO, room: RoomState, options: RoomOptions) {
     }
   }
 
-  // 停止推演并断开本房间所有连接；之后不再存档。
+  // 停止电脑出牌并断开本房间所有连接；之后不再存档。
   function close() {
     closed = true;
     stopDecision();

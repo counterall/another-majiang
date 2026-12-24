@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { advance, nextSeat, thinkingDelay } from "../../packages/ai/single.ts";
-import { levels, styles, usesSearch, type Profile } from "../../packages/ai/profile.ts";
-import { nextDealer, play, sequence, startRound, type Action } from "../../packages/engine/round.ts";
+import { levels, styles, upgradeLevels, type Profile } from "../../packages/ai/profile.ts";
+import { nextDealer, sequence, startRound, type Action } from "../../packages/engine/round.ts";
 import type { Seat } from "../../packages/engine/score.ts";
 import { botView } from "../../packages/engine/view.ts";
 import { seats, winds, tableView, type TableView } from "../../packages/engine/table.ts";
@@ -69,6 +69,8 @@ function loadProfiles() {
     const text = localStorage.getItem(storageKey);
     if (text === null) return { profiles: defaults, warning: "" };
     const profiles: Opponents = JSON.parse(text);
+    // 专家/大师已取消：改成困难，牌风保留，不提示（不写回，下次读取照样换）。
+    upgradeLevels(profiles);
     if (!opponents.every(s => levels.includes(profiles?.[s]?.level) && styles.includes(profiles?.[s]?.style))) {
       throw new Error("对手配置无效");
     }
@@ -144,7 +146,7 @@ function Single() {
   const turn = nextSeat(round);
   const phase = round.phase;
 
-  // 一局进入结束时计入累计并保存下一局的庄家。放在 effect 里，电脑胡牌（effect/worker 里推进的局）也会计入；按局 id 去重。
+  // 一局进入结束时计入累计并保存下一局的庄家。放在 effect 里，电脑胡牌（effect 里推进的局）也会计入；按局 id 去重。
   useEffect(() => {
     if (phase.kind !== "结束" || totals.counted === replay.id) return;
     commit(countRound(totals, replay.id, round.scores, nextDealer(round)));
@@ -152,29 +154,8 @@ function Single() {
 
   useEffect(() => {
     if (paused || turn === undefined || turn === 0) return;
-    const profile = profiles[turn];
-    let worker: Worker | undefined;
-    const timer = setTimeout(() => {
-      if (!usesSearch(profile)) {
-        setRound(advance(round, turn, undefined, profiles));
-        return;
-      }
-      worker = new Worker(new URL("./decision.worker.ts", import.meta.url), { type: "module" });
-      worker.onmessage = ({ data }: MessageEvent<Action>) => {
-        const next = structuredClone(round);
-        play(next, turn, data);
-        setRound(current => current === round ? next : current);
-      };
-      worker.onerror = () => {
-        setSettings({ profiles, warning: "电脑推演失败，请重试或调整难度。" });
-        pause(true);
-      };
-      worker.postMessage({ view: botView(round, turn), profile });
-    }, thinkingDelay(phase));
-    return () => {
-      clearTimeout(timer);
-      worker?.terminate();
-    };
+    const timer = setTimeout(() => setRound(advance(round, turn, undefined, profiles)), thinkingDelay(phase));
+    return () => clearTimeout(timer);
   }, [paused, round, turn, phase, profiles]);
 
   return <>

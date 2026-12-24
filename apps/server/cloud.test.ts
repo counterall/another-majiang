@@ -146,7 +146,7 @@ test("房间上限、每个密钥只建一个房间、邀请码校验", async ()
     const invite = a.last()!.invite!;
     assert.match(invite.room, /^[a-f0-9]{8}$/);
     assert.match(invite.code, /^[a-f0-9]{32}$/);
-    assert.deepEqual(a.last()?.levels, ["普通", "困难"]);
+    assert.deepEqual(a.last()?.levels, ["新手", "普通", "困难"]);
     assert.deepEqual(a.last()?.urls, []);
 
     // 同一密钥再用口令连接回到自己的房间（并顶掉旧连接），不占新房间。
@@ -169,7 +169,7 @@ test("房间上限、每个密钥只建一个房间、邀请码校验", async ()
     await until(() => !!guest.last());
     assert.equal(guest.last()?.me, null);
     assert.equal(guest.last()?.invite, undefined);
-    assert.deepEqual(guest.last()?.levels, ["普通", "困难"]);
+    assert.deepEqual(guest.last()?.levels, ["新手", "普通", "困难"]);
   } finally {
     await c.close();
   }
@@ -217,7 +217,7 @@ test("每人同时只在一个房间：入座后不能进别的房间或建房�
   }
 });
 
-test("邀请、审批、开局出牌；云端电脑只能选普通/困难", async () => {
+test("邀请、审批、开局出牌；云端电脑只能选新手/普通/困难", async () => {
   const c = await serve();
   try {
     const host = await c.host(1);
@@ -225,7 +225,7 @@ test("邀请、审批、开局出牌；云端电脑只能选普通/困难", asyn
     assert.equal(guest.last()?.me, 1);
     assert.equal(guest.last()?.invite, undefined);
 
-    host.client.emit("configure", 2, { level: "专家", style: "均衡" });
+    host.client.emit("configure", 2, { level: "专家", style: "均衡" } as never);
     await until(() => host.notices.length > 0);
     assert.deepEqual(host.notices, ["无法修改电脑设置。"]);
     host.client.emit("configure", 2, { level: "困难", style: "均衡" });
@@ -356,7 +356,7 @@ test("重启后恢复房间与牌局，并重新开始无人计时", async () =>
       const back = second.connectAs({ key: key(2), ...invite, code: "f".repeat(32) });
       await until(() => !!back.last()?.table);
       assert.equal(back.last()?.me, 1);
-      assert.deepEqual(back.last()?.levels, ["普通", "困难"]);
+      assert.deepEqual(back.last()?.levels, ["新手", "普通", "困难"]);
       // 房主仍是建房密钥，邀请码不变。
       const owner = second.connectAs({ key: key(1), ...invite });
       await until(() => !!owner.last()?.invite);
@@ -388,7 +388,7 @@ test("恢复时跳过读不了的存档和没有房主的存档，补上的邀�
   writeFileSync(`${dataDir}/rooms/0000000b.json`, JSON.stringify({ players: [null, null, null, null], revision: 0 }));
   writeFileSync(`${dataDir}/rooms/0000000c.json`, JSON.stringify({
     players: [{ key: key(1), name: "房主" }, null, null, null], revision: 0,
-    profiles: { 1: { level: "大师", style: "均衡" }, 2: { level: "普通", style: "防守" }, 3: { level: "专家", style: "大牌" } },
+    profiles: { 1: { level: "大师", style: "均衡" }, 2: { level: "新手", style: "防守" }, 3: { level: "专家", style: "大牌" } },
   }));
   const c = await serve({}, dataDir);
   try {
@@ -398,16 +398,16 @@ test("恢复时跳过读不了的存档和没有房主的存档，补上的邀�
     const host = c.connectAs({ key: key(1), room: "0000000c", code: "0".repeat(32) });
     await until(() => !!host.last());
     assert.deepEqual(host.last()?.invite, { room: "0000000c", code });
-    // 存档里的高难度电脑改为困难，其他保持不变。
+    // 已取消的专家/大师改为困难，牌风保留；新手保持不变。
     assert.deepEqual(host.last()?.profiles, {
-      1: { level: "困难", style: "速攻" }, 2: { level: "普通", style: "防守" }, 3: { level: "困难", style: "大牌" },
+      1: { level: "困难", style: "均衡" }, 2: { level: "新手", style: "防守" }, 3: { level: "困难", style: "大牌" },
     });
   } finally {
     await c.close();
   }
 });
 
-test("缺少版本号按版本不符拒绝；除普通/困难外的难度都被拒，设置不变", async () => {
+test("缺少版本号按版本不符拒绝；除新手/普通/困难外的难度都被拒，设置不变", async () => {
   const c = await serve();
   try {
     const noVersion = c.connectAs({ key: key(1), passphrase, version: undefined });
@@ -416,12 +416,12 @@ test("缺少版本号按版本不符拒绝；除普通/困难外的难度都被�
 
     const host = await c.host(1);
     const before = structuredClone(host.last()!.profiles);
-    for (const level of ["新手", "专家", "大师", "随便"]) host.client.emit("configure", 1, { level, style: "均衡" } as never);
-    await until(() => host.notices.length === 4);
-    assert.deepEqual(host.notices, Array(4).fill("无法修改电脑设置。"));
-    host.client.emit("configure", 1, { level: "普通", style: "均衡" });
-    await until(() => host.last()?.profiles[1].style === "均衡");
-    assert.equal(host.last()?.profiles[1].level, "普通");
+    for (const level of ["专家", "大师", "随便"]) host.client.emit("configure", 1, { level, style: "均衡" } as never);
+    await until(() => host.notices.length === 3);
+    assert.deepEqual(host.notices, Array(3).fill("无法修改电脑设置。"));
+    host.client.emit("configure", 1, { level: "新手", style: "均衡" });
+    await until(() => host.last()?.profiles[1].level === "新手");
+    assert.equal(host.last()?.profiles[1].style, "均衡");
     assert.deepEqual(host.last()?.profiles[2], before[2]);
   } finally {
     await c.close();

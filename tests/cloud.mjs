@@ -64,7 +64,7 @@ try {
   assert.match(invite, /\?room=[a-f0-9]{8}#[a-f0-9]{32}$/);
   // 地址栏换成邀请链接（刷新后仍回到本房间），口令不留在页面上。
   assert.equal(host.url(), invite);
-  assert.deepEqual(await host.getByLabel("南家难度").locator("option").allTextContents(), ["普通", "困难"]);
+  assert.deepEqual(await host.getByLabel("南家难度").locator("option").allTextContents(), ["新手", "普通", "困难"]);
   await host.getByLabel("西家难度").selectOption("普通");
   await host.waitForFunction(() => document.querySelector("[aria-label=西家难度]").value === "普通");
   await host.reload();

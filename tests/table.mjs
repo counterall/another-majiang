@@ -593,7 +593,7 @@ try {
       await page.getByText("单机已可离线使用").waitFor();
       await page.context().setOffline(true);
     }
-    await page.getByLabel("阿花难度").selectOption("大师");
+    await page.getByLabel("阿花难度").selectOption("新手");
     await page.getByLabel("雷当牌风").selectOption("均衡");
     await page.reload();
     if (offline) {
@@ -623,11 +623,11 @@ try {
       `画布上选中的牌应与按钮对齐（亮度 ${light.toFixed(0)}，对照 ${scenery.toFixed(0)}）`);
     await press(settings);
     assert.deepEqual(await page.locator(".profiles select").evaluateAll(items => items.map(item => item.value)),
-      ["大师", "速攻", "困难", "防守", "普通", "均衡"]);
+      ["新手", "速攻", "困难", "防守", "普通", "均衡"]);
     await page.getByLabel("叶师傅牌风").selectOption("大牌");
     await press(page.getByText("继续游戏"));
-    assert.deepEqual(await page.locator(".badge .bot-level").allTextContents(), ["·大师", "·困难", "·普通"]);
-    // 3D 名牌按内容变宽：「阿花·大师」「叶师傅·困难」完整显示，不截断、不出屏、互不重叠、不压提示区。
+    assert.deepEqual(await page.locator(".badge .bot-level").allTextContents(), ["·新手", "·困难", "·普通"]);
+    // 3D 名牌按内容变宽：「阿花·新手」「叶师傅·困难」完整显示，不截断、不出屏、互不重叠、不压提示区。
     const levelBadges = await badgeFits(page);
     assert.ok(levelBadges.every(badge => badge.fits && badge.clear), `3D 名牌应完整显示且互不遮挡：${JSON.stringify(levelBadges)}`);
     await press(page.locator("nav button").filter({ hasText: "打出" }));
@@ -740,7 +740,7 @@ try {
     assert.deepEqual(await page.locator(".badge em").allTextContents(), ["128", "-128", "1024", "-1024"]);
     assert.ok(await page.evaluate(fits), "宽的累计分不应产生滚动溢出");
     const wideBadges = await badgeFits(page);
-    assert.deepEqual(wideBadges.map(badge => badge.name), ["一二三四五六七八", "阿花·大师", "叶师傅·困难", "雷当·普通"]);
+    assert.deepEqual(wideBadges.map(badge => badge.name), ["一二三四五六七八", "阿花·新手", "叶师傅·困难", "雷当·普通"]);
     assert.ok(wideBadges.every(badge => badge.fits && badge.clear), `8 字昵称的 3D 名牌应完整显示且互不遮挡：${JSON.stringify(wideBadges)}`);
     assert.deepEqual(errors, []);
     console.log(`${width}×${height} ${touch ? "触屏" : "鼠标"}：结算及再开局通过`);
