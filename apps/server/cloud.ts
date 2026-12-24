@@ -8,8 +8,8 @@ import { loadRoom, newRoom, openRoom, socketOptions, type Heartbeat, type RoomSt
 
 // 手机流量下网络切换频繁，心跳放宽，短暂断网不算掉线。
 export const cloudHeartbeat: Heartbeat = { pingInterval: 25_000, pingTimeout: 20_000 };
-// 云端只允许普通/困难电脑：不需要 worker，单核小机器也跑得动。
-export const cloudLevels = ["普通", "困难"] as const;
+// 云端允许的电脑难度。
+export const cloudLevels = ["新手", "普通", "困难"] as const;
 
 const keyPattern = /^[a-f0-9]{48}$/;
 const roomPattern = /^[a-f0-9]{8}$/;
@@ -162,7 +162,7 @@ export function serveCloud(config: CloudConfig) {
       continue;
     }
     state.id = id;
-    // 云端只跑普通/困难电脑：存档里的其他难度（手改的文件）改为困难，不在服务器上开 worker。
+    // 专家/大师已由 loadRoom 改成困难（保留牌风）；其他无效难度（手改的文件）回到默认牌风的困难。
     state.profiles ??= structuredClone(defaults);
     for (const seat of bots) {
       if (!(cloudLevels as readonly string[]).includes(state.profiles[seat]?.level)) state.profiles[seat] = { ...defaults[seat], level: "困难" };

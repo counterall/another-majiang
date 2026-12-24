@@ -861,7 +861,9 @@ try {
     page.on("pageerror", e => errors.push(e.message));
   }
   await host.goto(base + "?host");
-  await host.getByLabel("西家难度").selectOption("专家");
+  // 专家/大师已取消（#40），局域网房间的难度下拉只剩三档。
+  assert.deepEqual(await host.getByLabel("西家难度").locator("option").allTextContents(), ["新手", "普通", "困难"]);
+  await host.getByLabel("西家难度").selectOption("新手");
   // 加入表单预填单机昵称（保存在 queyou.name.v1）：是「你」、没有或无效时留空，有效昵称修剪后预填。
   await guest.goto(base + "?join");
   assert.equal(await guest.getByPlaceholder("输入昵称").inputValue(), "", "没有保存昵称时留空");
@@ -878,7 +880,7 @@ try {
   await guest.getByText("等待房主确认…").waitFor();
   await host.getByText("同意").click();
   await guest.getByText("等待房主开局").waitFor();
-  assert.equal(await guest.getByLabel("西家难度").inputValue(), "专家");
+  assert.equal(await guest.getByLabel("西家难度").inputValue(), "新手");
   await host.getByText("开始对局").click();
   await guest.getByText("局域网 · 你是南家").waitFor();
   const hand = () => guest.locator("footer button").evaluateAll(cards => cards.map(c => c.ariaLabel));
@@ -886,7 +888,7 @@ try {
   assert.equal(before.length, 13);
   for (const page of [host, guest]) {
     await page.locator(".badge").first().waitFor();
-    assert.deepEqual(await page.locator(".badge .bot-level").allTextContents(), ["·专家", "·普通"]);
+    assert.deepEqual(await page.locator(".badge .bot-level").allTextContents(), ["·新手", "·普通"]);
   }
   // 联机里自己的名牌仍显示「你」；电脑用新默认名，房主仍叫「房主」。
   const badgeName = (page, seat) => page.locator(`.${seat} .badge > span`).evaluate(span => span.firstChild.textContent);
