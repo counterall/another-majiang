@@ -1007,6 +1007,54 @@ try {
     console.log(`${width}×${height} 触屏：局中改昵称后的自己点炮胡结算通过`);
     await page.close();
   }
+  // 专家/大师已取消（#40）：旧的对手设置里这两档读成困难，牌风保留，不提示，也不写回；下拉只剩三档。
+  {
+    const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+    page.setDefaultTimeout(6000);
+    const errors = [];
+    page.on("pageerror", e => errors.push(e.message));
+    await page.addInitScript(() => {
+      const get = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+        return type.startsWith("webgl") ? null : get.call(this, type, ...rest);
+      };
+    });
+    const saved = JSON.stringify({ 1: { level: "大师", style: "速攻" }, 2: { level: "专家", style: "大牌" }, 3: { level: "新手", style: "防守" } });
+    await page.addInitScript(text => {
+      if (!sessionStorage.getItem("seeded")) {
+        localStorage.setItem("queyou.opponents.v1", text);
+        sessionStorage.setItem("seeded", "1");
+      }
+    }, saved);
+    await page.clock.install();
+    await page.goto(server.resolvedUrls.local[0]);
+    await page.locator("footer button").first().waitFor();
+    assert.deepEqual(await page.locator(".badge .bot-level").allTextContents(), ["·困难", "·困难", "·新手"]);
+    await page.getByRole("button", { name: /对手设置/ }).click();
+    await page.getByText("继续游戏").waitFor();
+    assert.equal(await page.getByText("不能读取对手设置，已使用默认值。").count(), 0, "旧难度不应提示");
+    assert.deepEqual(await page.locator("[role=alert]").allTextContents(), []);
+    assert.deepEqual(await page.locator(".profiles select").evaluateAll(items => items.map(item => item.value)),
+      ["困难", "速攻", "困难", "大牌", "新手", "防守"]);
+    for (const name of ["阿花", "叶师傅", "雷当"]) {
+      assert.deepEqual(await page.getByLabel(`${name}难度`).locator("option").allTextContents(), ["新手", "普通", "困难"]);
+    }
+    assert.equal(await page.evaluate(() => localStorage.getItem("queyou.opponents.v1")), saved, "只读取时不写回");
+    // 改任一项后整份保存，旧难度随之存成困难。
+    await page.getByLabel("雷当牌风").selectOption("均衡");
+    assert.deepEqual(JSON.parse(await page.evaluate(() => localStorage.getItem("queyou.opponents.v1"))),
+      { 1: { level: "困难", style: "速攻" }, 2: { level: "困难", style: "大牌" }, 3: { level: "新手", style: "均衡" } });
+    // 真正无效的难度仍回到默认值并提示。
+    await page.evaluate(() => localStorage.setItem("queyou.opponents.v1",
+      JSON.stringify({ 1: { level: "宗师", style: "速攻" }, 2: { level: "普通", style: "大牌" }, 3: { level: "新手", style: "防守" } })));
+    await page.reload();
+    await page.locator("footer button").first().waitFor();
+    await page.getByRole("button", { name: /对手设置/ }).click();
+    await page.getByText("不能读取对手设置，已使用默认值。").waitFor();
+    assert.deepEqual(errors, []);
+    console.log("旧版专家/大师对手设置迁移为困难通过");
+    await page.close();
+  }
   // PWA 元信息；离线构建还会提供 manifest.webmanifest 与 180px 的 apple-touch-icon。
   {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });

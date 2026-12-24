@@ -861,6 +861,8 @@ try {
     page.on("pageerror", e => errors.push(e.message));
   }
   await host.goto(base + "?host");
+  // 专家/大师已取消（#40），局域网房间的难度下拉只剩三档。
+  assert.deepEqual(await host.getByLabel("西家难度").locator("option").allTextContents(), ["新手", "普通", "困难"]);
   await host.getByLabel("西家难度").selectOption("新手");
   // 加入表单预填单机昵称（保存在 queyou.name.v1）：是「你」、没有或无效时留空，有效昵称修剪后预填。
   await guest.goto(base + "?join");
