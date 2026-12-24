@@ -136,3 +136,28 @@ test("胡牌座位重复或点炮者自己胡时报错", () => {
   assert.throws(() => settle({ kind: "点炮", payer: 1, winners: [a] }), /胡牌座位冲突/);
   assert.throws(() => settle({ kind: "点炮", payer: 1, winners: [] }), /缺少胡牌玩家/);
 });
+
+test("三响没有旁观者，点炮者对每个胡家付 2 倍；任意点炮者与胡家组合都零和且与顺序无关", () => {
+  const plain = ["一万", "二万", "三万", "四条", "五条", "六条", "七筒", "八筒", "九筒",
+    "二万", "三万", "四万", "东", "东"] as const;
+  const pure = ["一万", "二万", "三万", "四万", "五万", "六万",
+    "七万", "八万", "九万", "二万", "三万", "四万", "五万", "五万"] as const;
+  const at = (seat: 0 | 1 | 2 | 3, hand: typeof plain | typeof pure) => ({ seat, melds: [], hand });
+  // 0 番三响：点炮者 −2×3，三个胡家各 +2。
+  assert.deepEqual(settle({ kind: "点炮", payer: 0, winners: [at(1, plain), at(2, plain), at(3, plain)] }), [-6, 2, 2, 2]);
+  // 抢杠胡（各 +1 番，底分 2）双响：被抢杠者 −4×2，旁观者 −2×2，胡家各 +6。
+  assert.deepEqual(settle({ kind: "抢杠胡", payer: 3, winners: [at(0, plain), at(2, plain)] }), [6, -4, 6, -8]);
+  for (const payer of [0, 1, 2, 3] as const) {
+    const others = ([0, 1, 2, 3] as const).filter(s => s !== payer);
+    for (let mask = 1; mask < 8; mask++) {
+      const winners = others.filter((_, i) => mask & (1 << i)).map((s, i) => at(s, i % 2 ? pure : plain));
+      for (const kind of ["点炮", "抢杠胡"] as const) {
+        const result = settle({ kind, payer, winners });
+        assert.equal(result.reduce((x, y) => x + y), 0);
+        assert.deepEqual(settle({ kind, payer, winners: [...winners].reverse() }), result);
+        assert.ok(result[payer] < 0);
+        for (const w of winners) assert.ok(result[w.seat] > 0);
+      }
+    }
+  }
+});
