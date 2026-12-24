@@ -89,8 +89,8 @@ export function evaluate(view: View, profile: Profile, action: Action, hand: Til
   const exposed = [...view.exposed, ...moved];
   const { steps, total, improvements } = efficiency(hand, melds.length, exposed);
   const attack = Math.min(total, 40) - steps * w.speed - (total ? 0 : w.speed);
-  // 以下只剩困难。杠分不在牌效里，单独加先验。
-  if (action.kind.endsWith("杠")) score += action.kind === "暗杠" ? 60 : 30;
+  // 杠分不在牌效里，单独给困难加先验。
+  if (level === "困难" && action.kind.endsWith("杠")) score += action.kind === "暗杠" ? 60 : 30;
   // 早巡以牌效为主。末巡手牌较远时收紧，已有宽听则仍愿意进攻。
   const late = 1 - view.remaining / 83;
   const pressure = Math.max(late ** 2, ...view.opponents.map(open => open.length / 16));

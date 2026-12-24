@@ -5,7 +5,7 @@ import type { Replay } from "../../packages/engine/replay.ts";
 import { decide } from "../../packages/ai/bot.ts";
 import { thinkingDelay } from "../../packages/ai/single.ts";
 import { levels, styles, upgradeLevels, type Profile } from "../../packages/ai/profile.ts";
-import { legalActions, nextDealer, play, startRound, type Action, type Round } from "../../packages/engine/round.ts";
+import { legalActions, nextDealer, play, startRound, type Round } from "../../packages/engine/round.ts";
 import { botView } from "../../packages/engine/view.ts";
 import { seats, tableView } from "../../packages/engine/table.ts";
 import type { Seat } from "../../packages/engine/score.ts";
