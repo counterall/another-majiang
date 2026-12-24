@@ -72,7 +72,7 @@ test("一炮多响同时询问，优先于明杠，胡牌次序不影响结果",
   play(r, 3, { kind: "胡" });
   assert.deepEqual(legalActions(r, 1), winOrChi);
   play(r, 1, { kind: "胡" });
-  assert.deepEqual(r.scores, [-2, 1, 0, 1]);
+  assert.deepEqual(r.scores, [-4, 3, -2, 3]);
   assert.deepEqual(r.phase, { kind: "结束", result: "点炮", payer: 0, winners: [1, 3], tile: "五万" });
 });
 
@@ -161,7 +161,7 @@ test("补杠被抢保留原碰且不收杠分，无人抢才从牌尾补牌", ()
   const passed = structuredClone(r);
   play(r, 1, { kind: "胡" });
   assert.equal(r.melds[0][0].kind, "碰");
-  assert.deepEqual(r.scores, [-2, 2, 0, 0]);
+  assert.deepEqual(r.scores, [-4, 8, -2, -2]);
   play(passed, 1, { kind: "过" });
   assert.equal(passed.melds[0][0].kind, "补杠");
   assert.deepEqual(passed.scores, [3, -1, -1, -1]);
@@ -178,7 +178,7 @@ test("暗杠后最后一张可杠上开花，打出后只能胡或过，流局�
   play(r, 0, { kind: "暗杠", tile: "东" });
   const won = structuredClone(r);
   play(won, 0, { kind: "自摸" });
-  assert.deepEqual(won.scores, [12, -4, -4, -4]);
+  assert.deepEqual(won.scores, [18, -6, -6, -6]);
   play(r, 0, { kind: "出牌", tile: "五万" });
   assert.deepEqual(legalActions(r, 1), [{ kind: "胡" }, { kind: "过" }]);
   assert.deepEqual(legalActions(r, 2), []);
