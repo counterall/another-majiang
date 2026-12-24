@@ -75,6 +75,12 @@ test("loadRoom 给旧存档补默认值，文件不存在时返回空房间", ()
     const old = loadRoom(file);
     assert.equal(old.dealer, 0);
     assert.equal(old.revision, 3);
+    // 局域网存档里已取消的专家/大师改成困难，牌风保留。
+    writeFileSync(file, JSON.stringify({ players: [null, null, null, null], revision: 0,
+      profiles: { 1: { level: "专家", style: "速攻" }, 2: { level: "大师", style: "大牌" }, 3: { level: "新手", style: "防守" } } }));
+    assert.deepEqual(loadRoom(file).profiles, {
+      1: { level: "困难", style: "速攻" }, 2: { level: "困难", style: "大牌" }, 3: { level: "新手", style: "防守" },
+    });
   } finally {
     rmSync(directory, { recursive: true });
   }

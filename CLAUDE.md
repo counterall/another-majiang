@@ -41,8 +41,8 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
   庄家：`startRound(random, dealer)` 由庄家拿 14 张先行动，`nextDealer` 按「庄家胡牌连庄，否则下家坐庄」
   决定下一局；风位按座位固定（0 号座位为东），不随庄家轮换。`table.ts` 的 `tableView`
   是玩家可见内容（含 `latest` 刚打出要加金边的牌、`reveal` 结算时亮出的胡牌者手牌），`view.ts` 的 `botView` 是电脑与复盘的输入。`calls.ts` 比较前后两个视图得出报牌语音。
-- `packages/ai/`：`bot.ts` 的 `decide(view, profile)`。`profile.ts` 定义难度 新手…大师 × 牌风及启发式评估。
-  `efficiency.ts` 计算向听。`search.ts` 对隐藏手牌采样做蒙特卡洛推演（专家 64 / 大师 256 次）。
+- `packages/ai/`：`bot.ts` 的 `decide(view, profile)`。`profile.ts` 定义难度 新手/普通/困难 × 牌风及启发式评估（专家/大师已取消，旧存档由 `upgradeLevels` 改成困难、牌风保留）。
+  `efficiency.ts` 计算向听。没有蒙特卡洛推演，所有电脑都在主线程瞬间决策。
   `single.ts` 驱动单机流程。
 - `packages/lan/protocol.ts`：Socket.IO 的 `Commands`/`Updates`/`Snapshot` 类型，以及运行时的
   `defaults`、`bots`、`botNames`（1 阿花、2 叶师傅、3 雷当）、`seatVoices`（按座位固定的报牌声音，
@@ -64,28 +64,25 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
   `apps/server/lan.ts`：局域网服务器，只有一个房间，负责静态文件、Origin 校验、「房主从 127.0.0.1 连接」和邀请地址（`urls`）。
   `apps/server/cloud.ts`：云端服务器 `serveCloud`，多个房间（`ROOMS` 1～3），共享口令建房、邀请码加入，只提供 Socket.IO 和 `/health`。
   `deploy/`：Caddyfile、systemd 服务、环境变量模板和中文部署步骤。
-  两个应用各有一个 `decision.worker.ts` 用于高难度电脑（云端只允许普通/困难，不用 worker）。
 
 ## 规则
 
 - **所有规则逻辑只放在 `packages/engine`。** 网页端和服务器不得重新实现规则。`play()` 会按
   `legalActions` 校验并原地修改牌局，因此界面代码调用前先 `structuredClone`。
-- **`packages/engine` 和 `packages/ai` 不得使用 DOM 或 Node API。** 它们会在浏览器、Web Worker、
-  Node 和 `worker_threads` 中运行。（`arena.ts`/`simulate.ts` 中 `import.meta.main` 块内的命令行入口除外。）
+- **`packages/engine` 和 `packages/ai` 不得使用 DOM 或 Node API。** 它们会在浏览器和
+  Node 中运行。（`arena.ts`/`simulate.ts` 中 `import.meta.main` 块内的命令行入口除外。）
 - **隐藏信息。** 玩家只拿到 `tableView`，电脑只拿到 `botView`。两者都隐藏他家手牌和暗杠（为 `null`），
-  `tableView` 还会去掉响应阶段的 `replies`；`reveal` 只在结束时列出胡牌者（含其暗杠），没胡的人始终不公开。电脑不得读取真实牌墙；`search.ts` 只对未见牌采样。
-- **确定性。** 只有 `startRound`/`deal` 接收注入的 `random`。电脑对同一视图的决策是确定的
-  （推演用视图的哈希作种子）。只有 `thinkingDelay` 有意使用 `crypto`；报牌语音按座位性别固定
+  `tableView` 还会去掉响应阶段的 `replies`；`reveal` 只在结束时列出胡牌者（含其暗杠），没胡的人始终不公开。电脑不得读取真实牌墙。
+- **确定性。** 只有 `startRound`/`deal` 接收注入的 `random`。电脑对同一视图的决策是确定的。只有 `thinkingDelay` 有意使用 `crypto`；报牌语音按座位性别固定
   （`seatVoices`：1 阿花 zf_xiaoxiao、2 叶师傅 zm_yunjian、3 雷当 zm_yunyang），不再每局随机。
 - **响应按优先级依次询问（`round.ts` 的 `replies`）。** 优先级 胡 3 > 明杠/碰 2 > 吃 1，按座位最高一项比较：
   还有优先级更高的座位没回答时本座位的 `legalActions` 为空（不显示提示，与「没有可操作」一样）；已有更高优先级的应答时视为已过；
   只有胡能并列（一炮多响同时询问）。不逐项过滤，所以列表一旦给出，在该座位回答前不变，服务器 `move` 的下标保持有效。
-  单机 `nextSeat`、服务器电脑选择、界面都直接跟随 `legalActions`；`search.ts` 推演前先让采样中比本家优先的人过。
+  单机 `nextSeat`、服务器电脑选择、界面都直接跟随 `legalActions`。
   `claimLost` 的「…优先，你的X未成立」提示保留：能胡又能吃的座位按胡的优先级先被问到，若选吃，之后能碰/杠的人仍可抢走（输给胡则一局结束，不提示）。
-  **已接受的时间泄露**：提示晚出现会透露「有人能抢但选了过」。普通/困难电脑瞬间回答，几乎看不出（局域网/云端多一条状态消息，晚几毫秒）；专家/大师推演可能慢几百毫秒，
+  **已接受的时间泄露**：提示晚出现会透露「有人能抢但选了过」。电脑瞬间回答，几乎看不出（局域网/云端多一条状态消息，晚几毫秒）；
   局域网/云端有多个真人时要等对方真人。不加统一延迟（房主选定）。
-- **高难度电脑（`usesSearch`：专家/大师）在 worker 中运行。** 失败时服务器降级为困难并发送提示；
-  浏览器则显示警告并暂停。其他难度在主线程运行，必须保持轻量。改动电脑策略后用 `simulate`/`arena` 检查。
+- **电脑都在主线程运行（没有 worker），必须保持轻量。** 改动电脑策略后用 `simulate`/`arena` 检查（`arena` 会打印决策 P95 毫秒数）。
 - **局域网服务器不信任客户端。** 像现有处理函数一样校验每个 socket 参数。出牌为 `move(revision, index)`，
   index 指向该座位 `legalActions` 中的下标。只有阶段变化时 revision 才递增，所以同一响应窗口内的
   多个座位共用同一版本。版本号过期的 `move` 和同一窗口内的重复应答静默忽略（连点），不发 notice。
@@ -96,7 +93,7 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
   **每人同时只在一个房间**：已在某房间入座时连别的房间被拒（`已在其他房间`，带 `data.room`），未入座的连接换房时断开。
   拒绝原因在 `connect_error` 的 `data.reason`（`refusals`），客户端显示原因并不再重试。只对口令错误按来源限流
   （`X-Forwarded-For` 最后一项，IPv6 按 /64）。房主可 `rotate` 换邀请码、`dissolve` 解散；房间内无人连接 30 分钟自动解散。
-  云端电脑只允许普通/困难（`Snapshot.levels`），界面下拉按这个过滤后的列表取值。
+  云端电脑可选新手/普通/困难（`cloudLevels` → `Snapshot.levels`），界面下拉按这个列表取值。
 - **基础路径。** Vite 的 `base` 取自 `BASE_PATH`（CI 中为 `/<仓库名>/`）。使用
   `import.meta.env.BASE_URL`，不要写死 `/`。
 - **PWA。** Service worker 在 `vite.config.ts` 中生成，在 `main.tsx` 中手动注册，且只在 HTTPS 或本机地址的
@@ -163,7 +160,7 @@ CI 不跑 E2E，也没有 PR 检查，请在本地运行。
   - localStorage `queyou.name.v1`（单机昵称，`apps/web/name.ts`）：保存修剪后的字符串；没有、读取失败或内容无效时回到「你」并提示。
     联机加入表单预填这里的昵称（是「你」或没有时留空）。
   - localStorage `queyou.look.v1`（外观，`{ theme, tiles }`，两项分别校验，无效项回到默认）。
-  - localStorage `queyou.opponents.v1`：结构变化时提升后缀。`queyou.host`/`queyou.guest`（局域网）和 `queyou.cloud`（云端，房主与客人共用）是服务器会校验的
+  - localStorage `queyou.opponents.v1`：结构变化时提升后缀。已取消的专家/大师读取时改成困难（不提示、不写回）；局域网/云端存档在 `loadRoom` 里同样处理。`queyou.host`/`queyou.guest`（局域网）和 `queyou.cloud`（云端，房主与客人共用）是服务器会校验的
     48 位十六进制身份密钥，保持格式不变。
 
 - **霞鹜文楷子集（`apps/web/fonts/`，OFL）只含 `scripts/font-glyphs.ts` 中的字。** 用这个字体
