@@ -90,6 +90,7 @@ export function evaluate(view: View, profile: Profile, action: Action, hand: Til
   const { steps, total, improvements } = efficiency(hand, melds.length, exposed);
   const attack = Math.min(total, 40) - steps * w.speed - (total ? 0 : w.speed);
   // 杠分不在牌效里，单独给困难加先验。
+  // 新计分（#39）后用 arena 同种子配对复核过：杠加分减半/减到 1/4、胡牌收益按番 ×2/×4 或 2^番都没有更好，保持不变。
   if (level === "困难" && action.kind.endsWith("杠")) score += action.kind === "暗杠" ? 60 : 30;
   // 早巡以牌效为主。末巡手牌较远时收紧，已有宽听则仍愿意进攻。
   const late = 1 - view.remaining / 83;

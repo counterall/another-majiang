@@ -37,6 +37,11 @@ export function countFan({ hand, melds }: Winner, kind: Exclude<Outcome["kind"],
   return Math.min(5, fan);
 }
 
+// 付分表（底分 = 2^番，番数上限 5）：
+// - 明杠、补杠：其他三家各付 1；暗杠：各付 2。
+// - 自摸、杠上开花：其他三家各付 2 倍底分。
+// - 点炮、抢杠胡：每个胡家各算一份，点炮者（被抢杠的人）付 2 倍底分，
+//   既没点炮也没胡的人付 1 倍底分，另一个胡家不付。
 function collect(seat: Seat, amount: number) {
   return [0, 1, 2, 3].map(i => i === seat ? 3 * amount : -amount);
 }
@@ -49,16 +54,21 @@ export function settle(event: Outcome): number[] {
       return collect(event.seat, event.kind === "暗杠" ? 2 : 1);
     case "自摸":
     case "杠上开花":
-      return collect(event.winner.seat, 2 ** countFan(event.winner, event.kind));
+      return collect(event.winner.seat, 2 * 2 ** countFan(event.winner, event.kind));
     case "点炮":
     case "抢杠胡": {
-      const delta = [0, 0, 0, 0];
       if (!event.winners.length) throw new Error("缺少胡牌玩家");
+      const seats = new Set(event.winners.map(w => w.seat));
+      if (seats.size !== event.winners.length || seats.has(event.payer)) throw new Error("胡牌座位冲突");
+      const delta = [0, 0, 0, 0];
       for (const winner of event.winners) {
-        if (winner.seat === event.payer || delta[winner.seat]) throw new Error("胡牌座位冲突");
-        const amount = 2 ** countFan(winner, event.kind);
-        delta[winner.seat] = amount;
-        delta[event.payer] -= amount;
+        const base = 2 ** countFan(winner, event.kind);
+        for (const seat of [0, 1, 2, 3] as const) {
+          if (seats.has(seat)) continue;
+          const pay = seat === event.payer ? 2 * base : base;
+          delta[seat] -= pay;
+          delta[winner.seat] += pay;
+        }
       }
       return delta;
     }
