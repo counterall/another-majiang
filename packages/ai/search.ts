@@ -150,7 +150,8 @@ function rollout(world: Round, view: View, candidate: Candidate, profile: Profil
     turns++;
   }
   const w = weights[profile.style];
-  // 新计分（#39）下胡牌收益约为旧规则的 3～4 倍，杠钱不变；除以 3 保持与下面的续局价值及 `search` 里权重 30 的原有比例（未专门校准）。
+  // 新计分（#39）下胡牌收益约为旧规则的 3～4 倍；整体除以 3 保持与下面的续局价值及 `search` 里权重 30 的原有比例。
+  // 杠钱规则没变，所以推演里杠的分量随之降到原来的 1/3。专家/大师未专门校准。
   const delta = (r.scores[me] - view.scores[me]) / 3;
   let utility = delta * (delta < 0 ? w.risk : Math.sqrt(w.value));
   // 未结算的牌形有续局价值；不能让别人先胡且本家未付分优于自己继续进攻。
